@@ -26,35 +26,46 @@ const syncFromAtlasIfConnected = async () => {
   }
 };
 
-// Generate guaranteed non-colliding unique allocation ID (e.g. AL-1065)
-const generateAllocationId = async () => {
-  await ensureDbConnected();
-  let maxNum = 1000;
-  
-  if (mongoose.connection.readyState === 1) {
-    try {
-      const dbDocs = await Allocation.find({}, { id: 1 }).lean();
-      dbDocs.forEach(d => {
-        const match = d.id && String(d.id).match(/^AL-(\d+)$/i);
-        if (match) {
-          const n = parseInt(match[1], 10);
-          if (n > maxNum) maxNum = n;
-        }
-      });
-    } catch (e) {}
-  }
 
-  const memList = getAllocations();
-  memList.forEach(d => {
-    const match = d.id && String(d.id).match(/^AL-(\d+)$/i);
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxNum) maxNum = n;
+// Serialized + reserved ID generator: concurrent requests can never get the same AL- number
+let allocIdQueue = Promise.resolve();
+let lastIssuedNum = 0;
+
+const generateAllocationId = () => {
+  const run = async () => {
+    await ensureDbConnected();
+    let maxNum = Math.max(1000, lastIssuedNum);
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const dbDocs = await Allocation.find({}, { id: 1 }).lean();
+        dbDocs.forEach(d => {
+          const match = d.id && String(d.id).match(/^AL-(\d+)$/i);
+          if (match) {
+            const n = parseInt(match[1], 10);
+            if (n > maxNum) maxNum = n;
+          }
+        });
+      } catch (e) {}
     }
-  });
 
-  return `AL-${maxNum + 1}`;
+    getAllocations().forEach(d => {
+      const match = d.id && String(d.id).match(/^AL-(\d+)$/i);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+
+    lastIssuedNum = maxNum + 1;
+    return `AL-${lastIssuedNum}`;
+  };
+
+  const p = allocIdQueue.then(run, run);
+  allocIdQueue = p.catch(() => {});
+  return p;
 };
+
 
 // Auto-Bridge: Automatically record Piecework TimeLog upon order completion
 const syncAllocationToTimeLog = async (alloc) => {
