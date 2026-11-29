@@ -59,6 +59,7 @@ export default function AllocationsView({
   const [showModal, setShowModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [showBatchPrintModal, setShowBatchPrintModal] = useState(false);
+  const [batchPrintAllocs, setBatchPrintAllocs] = useState(null);
   const [printingSlipOrder, setPrintingSlipOrder] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedAllocForEdit, setSelectedAllocForEdit] = useState(null);
@@ -429,6 +430,21 @@ const handleSubmit = async (e) => {
   setDueDate('');
   setUseGoldOffset(false);
   setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '', orderNo: '' })));
+};
+  // Batch key: saved parentBatchOrder, else the order number without its trailing "-01/-02" part
+const getBatchKey = (a) => {
+  const wo = String(a.workOrder || '');
+  return a.parentBatchOrder || wo.replace(/-\d{2}[A-Z]?$/, '');
+};
+
+// Print only the slips that belong to the same batch (same bench + same batch number)
+const handlePrintBatchOf = (alloc) => {
+  const key = getBatchKey(alloc);
+  const siblings = (allocations || []).filter(x =>
+    x.craftsmanId === alloc.craftsmanId && getBatchKey(x) === key
+  );
+  setBatchPrintAllocs(siblings.length > 0 ? siblings : [alloc]);
+  setShowBatchPrintModal(true);
 };
   const handleOpenEditModal = (alloc) => {
     setSelectedAllocForEdit(alloc);
@@ -1276,6 +1292,15 @@ const handleSubmit = async (e) => {
                       >
                         <Plus size={11} />
                         <span>+ Item</span>
+                      </button>
+                                            <button
+                        onClick={() => handlePrintBatchOf(a)}
+                        className="btn-ghost-secondary"
+                        style={{ padding: '4px 7px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '2px', borderColor: 'rgba(52, 211, 153, 0.5)', color: '#34d399' }}
+                        title="Print slips of this order's batch only"
+                      >
+                        <Printer size={11} />
+                        <span>Batch</span>
                       </button>
 
                       {a.status !== 'Completed' && (
@@ -3412,12 +3437,12 @@ const handleSubmit = async (e) => {
         />
       )}
 
-      {/* Batch 4-per-A4 Print Modal */}
+           {/* Batch 4-per-A4 Print Modal */}
       {showBatchPrintModal && (
         <BatchPrintSlipsModal
           isOpen={showBatchPrintModal}
-          onClose={() => setShowBatchPrintModal(false)}
-          allocations={filteredAllocations && filteredAllocations.length > 0 ? filteredAllocations : allocations}
+          onClose={() => { setShowBatchPrintModal(false); setBatchPrintAllocs(null); }}
+          allocations={batchPrintAllocs || (filteredAllocations && filteredAllocations.length > 0 ? filteredAllocations : allocations)}
           selectedDate={monthFilter !== 'ALL' ? monthFilter : 'Selected Period'}
           designs={designs}
         />
