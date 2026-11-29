@@ -1236,7 +1236,227 @@ export default function DashboardView({
         </div>
       </div>
 
+            {/* ========================================================================= */}
+      {/* ADD-ON 1 & 2: B2B 3-DAY SLA EARLY-WARNING + BENCH IDLE-GAP RADAR          */}
       {/* ========================================================================= */}
+      {(() => {
+        const refDate = selectedDate || new Date().toISOString().split('T')[0];
+        const refMs = new Date(`${refDate}T00:00:00`).getTime();
+        const dayMs = 86400000;
+
+        // 1. B2B 3-Day SLA Early-Warning Orders (EXTERNAL_SHOP, incomplete, due within <= 3 days or overdue)
+        const urgentB2BOrders = (allocations || []).filter((ord) => {
+          if (!ord) return false;
+          const isB2B = ord.channel === 'EXTERNAL_SHOP' || ord.clientShopId || (ord.channelName && ord.channelName.toLowerCase().includes('shop'));
+          if (!isB2B) return false;
+          const isDone =
+            ord.isCompleted ||
+            ord.status === 'Completed' ||
+            (ord.actualHours !== null && ord.actualHours !== undefined && ord.actualHours !== '');
+          if (isDone) return false;
+          if (!ord.dueDate) return false;
+          const dueMs = new Date(`${ord.dueDate}T00:00:00`).getTime();
+          if (Number.isNaN(dueMs)) return false;
+          const diffDays = Math.ceil((dueMs - refMs) / dayMs);
+          return diffDays <= 3;
+        });
+
+        // 2. Idle Benches (no active/incomplete order on selectedDate and not absent)
+        const idleBenches = (benchStatusList || []).filter((b) => {
+          if (b.status === 'ABSENT') return false;
+          const hasIncompleteOrder = (allocations || []).some((a) => {
+            const sameCraftsman =
+              (a.craftsmanId && b.craftsman?.id && a.craftsmanId.toLowerCase() === b.craftsman.id.toLowerCase()) ||
+              (a.craftsmanName && b.craftsman?.name && a.craftsmanName.toLowerCase() === b.craftsman.name.toLowerCase());
+            if (!sameCraftsman) return false;
+            const done =
+              a.isCompleted ||
+              a.status === 'Completed' ||
+              (a.actualHours !== null && a.actualHours !== undefined && a.actualHours !== '');
+            return !done && (!a.date || a.date >= refDate);
+          });
+          return !hasIncompleteOrder;
+        });
+
+        // Candidate backlog/delayed orders eligible for 1-click re-allocation
+        const candidateOrders = (allocations || []).filter((ord) => {
+          if (!ord) return false;
+          const isDone =
+            ord.isCompleted ||
+            ord.status === 'Completed' ||
+            (ord.actualHours !== null && ord.actualHours !== undefined && ord.actualHours !== '');
+          if (isDone) return false;
+          const isUrgent = urgentB2BOrders.some((u) => u.id === ord.id || u.workOrder === ord.workOrder);
+          const isPastOrDelayed = ord.date && ord.date < refDate;
+          return isUrgent || isPastOrDelayed;
+        });
+
+        const handleOneClickReassign = (targetOrder, targetCraftsman) => {
+          if (!targetOrder || !targetCraftsman) return;
+          if (onNavigateTab) {
+            onNavigateTab('allocations', {
+              reassignOrder: targetOrder,
+              targetCraftsmanId: targetCraftsman.id || targetCraftsman.craftsmanId,
+              date: refDate
+            });
+          }
+        };
+
+        return (
+          <div style={{ marginBottom: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* 🚨 B2B 3-Day SLA Early-Warning Alert Banner */}
+            {urgentB2BOrders.length > 0 && (
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, rgba(220, 38, 38, 0.22) 0%, rgba(127, 29, 29, 0.35) 100%)',
+                  border: '1.5px solid #ef4444',
+                  borderRadius: '14px',
+                  padding: '16px 20px',
+                  boxShadow: '0 8px 28px rgba(239, 68, 68, 0.25)'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ fontSize: '20px' }}>🚨</span>
+                    <strong style={{ color: '#fca5a5', fontSize: '14px', fontWeight: '900', letterSpacing: '0.03em' }}>
+                      B2B 3-DAY SLA EARLY-WARNING ALERT ({urgentB2BOrders.length} {urgentB2BOrders.length === 1 ? 'Order' : 'Orders'} Due Within ≤ 3 Days)
+                    </strong>
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: '800', color: '#fecaca', background: 'rgba(239, 68, 68, 0.35)', border: '1px solid rgba(248, 113, 113, 0.6)', padding: '4px 12px', borderRadius: '20px' }}>
+                    Reference Date: {refDate}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+                  {urgentB2BOrders.map((ord, idx) => {
+                    const dueMs = new Date(`${ord.dueDate}T00:00:00`).getTime();
+                    const daysLeft = Math.ceil((dueMs - refMs) / dayMs);
+                    return (
+                      <div
+                        key={ord.id || `${ord.workOrder}-${idx}`}
+                        style={{
+                          background: 'rgba(15, 23, 42, 0.85)',
+                          border: '1px solid rgba(248, 113, 113, 0.5)',
+                          borderRadius: '10px',
+                          padding: '12px 14px',
+                          fontSize: '12px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                          <strong style={{ color: '#fff', fontSize: '13px' }}>{ord.workOrder || ord.id}</strong>
+                          <span style={{ color: '#f87171', fontWeight: '800', fontSize: '11px' }}>
+                            {daysLeft <= 0 ? `OVERDUE (${Math.abs(daysLeft)}d)` : `${daysLeft}d left (Due ${ord.dueDate})`}
+                          </span>
+                        </div>
+                        <div style={{ color: '#fde68a', fontWeight: '600', marginBottom: '4px' }}>
+                          {ord.channelName || ord.clientShopName || 'External B2B Shop'} • {ord.designCode || ord.designName || 'Jewellery Work'} ({ord.qtyAllocated || 1} pcs)
+                        </div>
+                        <div style={{ color: '#94a3b8', fontSize: '11px', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Bench: <strong style={{ color: '#e2e8f0' }}>{ord.craftsmanId || 'Unassigned'}</strong></span>
+                          <span>Est: <strong style={{ color: '#93c5fd' }}>{ord.assumedHours || 2}h</strong></span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 📡 Bench Idle-Gap Radar & 1-Click Re-Allocation Panel */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, rgba(14, 116, 144, 0.16) 0%, rgba(15, 23, 42, 0.96) 100%)',
+                border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                borderRadius: '14px',
+                padding: '18px 20px',
+                boxShadow: '0 8px 28px rgba(0, 0, 0, 0.4)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '18px' }}>📡</span>
+                    <h4 style={{ margin: 0, color: '#bae6fd', fontSize: '15px', fontWeight: '800' }}>
+                      Bench Idle-Gap Radar & 1-Click Re-Allocation ({idleBenches.length} Idle Benches Available)
+                    </h4>
+                  </div>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#94a3b8' }}>
+                    Workstations with no active incomplete order on <strong>{refDate}</strong>. Re-assign urgent B2B or backlog orders instantly.
+                  </p>
+                </div>
+              </div>
+
+              {idleBenches.length === 0 ? (
+                <div style={{ fontSize: '12px', color: '#94a3b8', padding: '10px 14px', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                  ✓ All 63 benches are fully loaded with assigned tasks for {refDate}.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
+                  {idleBenches.slice(0, 12).map((b) => {
+                    const c = b.craftsman || {};
+                    const bestOrder = candidateOrders[0];
+                    return (
+                      <div
+                        key={c.id || b.benchNo || b.displayName}
+                        style={{
+                          background: 'rgba(10, 15, 29, 0.88)',
+                          border: '1px solid rgba(56, 189, 248, 0.3)',
+                          borderRadius: '10px',
+                          padding: '12px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '10px'
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ color: '#fef08a', fontSize: '13px' }}>
+                              Bench {b.benchNo || c.id} — {b.displayName || c.name || `Craftsman ${c.id}`}
+                            </strong>
+                            <span style={{ fontSize: '10px', fontWeight: '800', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.15)', padding: '2px 8px', borderRadius: '4px', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                              {c.skillTier || 'Grade B'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#34d399', marginTop: '4px', fontWeight: '600' }}>
+                            🟢 Idle Ready Window ({refDate})
+                          </div>
+                        </div>
+
+                        {bestOrder ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOneClickReassign(bestOrder, c)}
+                            style={{
+                              width: '100%',
+                              padding: '8px 12px',
+                              borderRadius: '8px',
+                              border: '1px solid #10b981',
+                              background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.28) 0%, rgba(5, 150, 105, 0.2) 100%)',
+                              color: '#6ee7b7',
+                              fontSize: '11.5px',
+                              fontWeight: '800',
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.2)'
+                            }}
+                          >
+                            ⚡ 1-Click Re-Assign: {bestOrder.workOrder || bestOrder.id}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '11px', color: '#64748b' }}>No pending B2B/backlog order to re-assign</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+{/* ========================================================================= */}
       {/* 4. THE 13-HOUR SHIFT CAPACITY WATERFALL & LEAKAGE AUDIT (FOR THIS DATE)   */}
       {/* ========================================================================= */}
       <div className="luxury-box executive-waterfall-box" style={{ marginBottom: '28px', border: '1px solid rgba(212, 175, 55, 0.35)', background: 'radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.08) 0%, rgba(13, 20, 36, 0.96) 65%, rgba(10, 15, 29, 0.99) 100%)', boxShadow: '0 16px 40px rgba(0, 0, 0, 0.5), 0 0 24px rgba(212, 175, 55, 0.08)', borderRadius: '16px' }}>
