@@ -17,9 +17,9 @@ const syncFromAtlasIfConnected = async () => {
   if (mongoose.connection.readyState === 1) {
     try {
       const dbAllocs = await Allocation.find().sort({ createdAt: -1 }).lean();
-      if (dbAllocs && dbAllocs.length > 0) {
-        setAllocations(dbAllocs);
-      }
+      // MongoDB is the source of truth: always replace memory, even when the DB is empty
+      // (otherwise a warm serverless instance keeps serving stale orders after "Clear All")
+      setAllocations(dbAllocs || []);
     } catch (err) {
       console.log('MongoDB allocations fetch notice:', err.message);
     }
@@ -1014,21 +1014,35 @@ router.post('/clear-all', async (req, res) => {
     let dbDeleted = 0;
 
     // 1. Delete from MongoDB FIRST. If this fails, tell the user (don't fake success)
+    if (mongoose.connection.readyState !== 1) {
+      await ensureDbConnected(); // one more attempt (cold start / still connecting)
+    }
+
     if (mongoose.connection.readyState === 1) {
       try {
         const result = await Allocation.deleteMany({});
         dbDeleted = result.deletedCount || 0;
+
+        // Verify the DB is really empty before reporting success
+        const remaining = await Allocation.countDocuments({});
+        if (remaining > 0) {
+          return res.status(500).json({ error: `Database clear incomplete: ${remaining} orders still remain in MongoDB.` });
+        }
       } catch (err) {
         console.error('MongoDB clear all allocations error:', err.message);
         return res.status(500).json({ error: 'Database clear failed: ' + err.message });
       }
-    } else if (process.env.MONGODB_URI || process.env.MONGO_URI) {
+    } else if (Object.keys(process.env).some(k => /mongo/i.test(k))) {
       return res.status(503).json({ error: 'Database is not connected. Nothing was cleared. Please try again.' });
     }
 
     // 2. Clear memory AND disk
     setAllocations([]);
-    saveAllocationsToDisk();
+    try {
+      saveAllocationsToDisk();
+    } catch (diskErr) {
+      console.log('Disk save notice (ignored on read-only filesystems):', diskErr.message);
+    }
 
     res.json({
       success: true,
