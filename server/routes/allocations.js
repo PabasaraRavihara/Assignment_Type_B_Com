@@ -8,6 +8,44 @@ const Leave = require('../models/Leave');
 const TimeLog = require('../models/TimeLog');
 const { getAllocations, setAllocations, saveAllocationsToDisk } = require('../data/allocationsStore');
 const { ensureDbConnected } = require('../db');
+
+// =========================================================================
+// EXECUTIVE PROPOSAL UPGRADE HELPERS: LIVE GOLD LEDGER & SLA WARNING
+// =========================================================================
+function computeCraftsmanHoldingBalance(allocationsList, craftsmanId, metalType = null) {
+  if (!allocationsList || !Array.isArray(allocationsList) || !craftsmanId) {
+    return { unsettledGrams: 0, openOrdersCount: 0, unsettledOrders: [] };
+  }
+  const cIdUpper = String(craftsmanId).trim().toUpperCase();
+  const unsettledOrders = allocationsList.filter(a => {
+    if (!a) return false;
+    const sameCraftsman = (a.craftsmanId && String(a.craftsmanId).trim().toUpperCase() === cIdUpper) ||
+                          (a.craftsmanName && String(a.craftsmanName).trim().toUpperCase() === cIdUpper);
+    if (!sameCraftsman) return false;
+    const isDone = a.isCompleted || a.status === 'Completed' || (a.actualHours !== null && a.actualHours !== undefined && a.actualHours !== '');
+    if (isDone) return false;
+    if (metalType && a.metalType && a.metalType !== metalType) return false;
+    const issued = parseFloat(a.goldIssuedGrams || a.issuedGoldGrams || 0);
+    const ret = parseFloat(a.goldReturnedGrams || a.returnedGoldGrams || a.finishedItemGrams || 0);
+    const scrap = parseFloat(a.scrapReturnedGrams || a.allowedScrapGrams || 0);
+    const netHolding = issued - ret - scrap;
+    return netHolding > 0;
+  });
+
+  const unsettledGrams = parseFloat(unsettledOrders.reduce((sum, a) => {
+    const issued = parseFloat(a.goldIssuedGrams || a.issuedGoldGrams || 0);
+    const ret = parseFloat(a.goldReturnedGrams || a.returnedGoldGrams || a.finishedItemGrams || 0);
+    const scrap = parseFloat(a.scrapReturnedGrams || a.allowedScrapGrams || 0);
+    return sum + Math.max(0, issued - ret - scrap);
+  }, 0).toFixed(2));
+
+  return {
+    unsettledGrams,
+    openOrdersCount: unsettledOrders.length,
+    unsettledOrders
+  };
+}
+
 const { getUnifiedLeaves } = require('./leaves');
 let { craftsmenList, designsMaster, timeLogsList } = require('../data/initialData');
 
@@ -361,6 +399,25 @@ router.post('/', async (req, res) => {
         goldLossPct = parseFloat((((issued - ret) / issued) * 100).toFixed(2));
       }
     }
+
+    
+    // Pre-Dispatch Gold Clearance Lock & Auto-Offset Validation
+    const autoOffset = req.body.autoOffset === true || req.body.useGoldOffset === true;
+    const rawGoldIssued = goldIssuedGrams ? parseFloat(goldIssuedGrams) : 0;
+    const holdingInfo = computeCraftsmanHoldingBalance(allocationsList, craftsman.id, selectedMetal);
+    const netUnsettledGold = holdingInfo.unsettledGrams;
+
+    if (netUnsettledGold > 0 && rawGoldIssued > 0 && !autoOffset && req.body.bypassLock !== true) {
+      return res.status(400).json({
+        error: `Pre-Dispatch Gold Clearance Lock Active: Craftsman ${craftsman.id} holds ${netUnsettledGold.toFixed(2)}g of unsettled gold. Return old gold or enable Auto-Offset to proceed.`,
+        isLocked: true,
+        netUnsettledGoldGrams: netUnsettledGold,
+        craftsmanId: craftsman.id
+      });
+    }
+
+    const calculatedOffsetGrams = autoOffset ? Math.min(netUnsettledGold, rawGoldIssued || netUnsettledGold) : (req.body.goldOffsetGrams ? parseFloat(req.body.goldOffsetGrams) : 0);
+    const netGoldIssuedVal = rawGoldIssued > 0 ? Math.max(0, parseFloat((rawGoldIssued - calculatedOffsetGrams).toFixed(2))) : null;
 
     const uniqueId = await generateAllocationId();
     const allocationsList = getAllocations();
@@ -1030,6 +1087,106 @@ router.post('/clear-all', async (req, res) => {
   } catch (err) {
     console.error('Error in POST /clear-all:', err);
     res.status(500).json({ error: 'Failed to clear allocations: ' + err.message });
+  }
+});
+
+
+// =========================================================================
+// EXECUTIVE PROPOSAL NEW ENDPOINTS: SLA WARNING, RE-ALLOCATE, GOLD LEDGER
+// =========================================================================
+
+// GET B2B 3-Day SLA Early-Warning Orders
+router.get('/b2b-sla-warning', async (req, res) => {
+  try {
+    await ensureDbConnected();
+    const allocationsList = getAllocations();
+    const refDate = req.query.date || new Date().toISOString().split('T')[0];
+    const refMs = new Date(`${refDate}T00:00:00`).getTime();
+    const dayMs = 86400000;
+
+    const urgentB2BOrders = allocationsList.filter(ord => {
+      if (!ord || ord.channel !== 'EXTERNAL_SHOP') return false;
+      const isDone = ord.isCompleted || ord.status === 'Completed' || (ord.actualHours !== null && ord.actualHours !== undefined && ord.actualHours !== '');
+      if (isDone) return false;
+      if (!ord.dueDate) return false;
+      const dueMs = new Date(`${ord.dueDate}T00:00:00`).getTime();
+      if (Number.isNaN(dueMs)) return false;
+      const diffDays = Math.ceil((dueMs - refMs) / dayMs);
+      return diffDays <= 3;
+    });
+
+    res.json({
+      refDate,
+      count: urgentB2BOrders.length,
+      orders: urgentB2BOrders
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch SLA warning orders: ' + err.message });
+  }
+});
+
+// 1-Click Re-allocation Endpoint
+router.put('/:id/reallocate', async (req, res) => {
+  try {
+    await ensureDbConnected();
+    const allocationsList = getAllocations();
+    const searchId = req.params.id;
+    const { targetCraftsmanId, targetCraftsmanName, targetSkillTier, targetDate } = req.body;
+
+    let index = allocationsList.findIndex(a => a.id === searchId || String(a._id) === searchId || a.workOrder === searchId);
+    if (index === -1) {
+      return res.status(404).json({ error: `Order ${searchId} not found for re-allocation.` });
+    }
+
+    const targetOrder = allocationsList[index];
+    const previousCraftsmanId = targetOrder.craftsmanId;
+
+    const updated = {
+      ...targetOrder,
+      craftsmanId: targetCraftsmanId || targetOrder.craftsmanId,
+      craftsmanName: targetCraftsmanName || targetOrder.craftsmanName,
+      skillTier: targetSkillTier || targetOrder.skillTier,
+      date: targetDate || new Date().toISOString().split('T')[0],
+      status: 'In Progress',
+      isQueued: false,
+      reallocatedFrom: previousCraftsmanId,
+      reallocatedAt: new Date().toISOString()
+    };
+
+    allocationsList[index] = updated;
+    saveAllocationsToDisk();
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const { _id, ...cleanUpdated } = updated;
+        await Allocation.findOneAndUpdate({ id: targetOrder.id || searchId }, cleanUpdated, { upsert: true });
+      } catch (e) {
+        console.log('MongoDB reallocate notice:', e.message);
+      }
+    }
+
+    res.json({ success: true, message: 'Order re-allocated successfully', allocation: updated });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to re-allocate order: ' + err.message });
+  }
+});
+
+// GET Live Gold Holding Ledger for a Craftsman (0.01g Precision)
+router.get('/craftsman-gold-ledger/:craftsmanId', async (req, res) => {
+  try {
+    await ensureDbConnected();
+    const allocationsList = getAllocations();
+    const craftsmanId = req.params.craftsmanId;
+    const metalType = req.query.metalType || null;
+
+    const holdingInfo = computeCraftsmanHoldingBalance(allocationsList, craftsmanId, metalType);
+    res.json({
+      craftsmanId,
+      metalType,
+      ...holdingInfo
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch craftsman gold ledger: ' + err.message });
   }
 });
 
