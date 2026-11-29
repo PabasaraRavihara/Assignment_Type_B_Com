@@ -1010,22 +1010,30 @@ router.delete('/:id', async (req, res) => {
 router.post('/clear-all', async (req, res) => {
   try {
     await ensureDbConnected();
-    const current = getAllocations();
-    const count = current.length;
-    setAllocations([]);
+    const count = getAllocations().length;
+    let dbDeleted = 0;
 
+    // 1. Delete from MongoDB FIRST. If this fails, tell the user (don't fake success)
     if (mongoose.connection.readyState === 1) {
       try {
-        await Allocation.deleteMany({});
+        const result = await Allocation.deleteMany({});
+        dbDeleted = result.deletedCount || 0;
       } catch (err) {
-        console.log('MongoDB clear all allocations error:', err.message);
+        console.error('MongoDB clear all allocations error:', err.message);
+        return res.status(500).json({ error: 'Database clear failed: ' + err.message });
       }
+    } else if (process.env.MONGODB_URI || process.env.MONGO_URI) {
+      return res.status(503).json({ error: 'Database is not connected. Nothing was cleared. Please try again.' });
     }
 
-    res.json({ 
-      success: true, 
-      message: `Cleared all ${count} orders. You can now enter only your real factory production records.`,
-      deletedCount: count 
+    // 2. Clear memory AND disk
+    setAllocations([]);
+    saveAllocationsToDisk();
+
+    res.json({
+      success: true,
+      message: `Cleared all ${Math.max(count, dbDeleted)} orders. You can now enter only your real factory production records.`,
+      deletedCount: Math.max(count, dbDeleted)
     });
   } catch (err) {
     console.error('Error in POST /clear-all:', err);
