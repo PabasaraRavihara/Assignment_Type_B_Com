@@ -7,38 +7,6 @@ const Design = require('../models/Design');
 const Leave = require('../models/Leave');
 const TimeLog = require('../models/TimeLog');
 const { getAllocations, setAllocations, saveAllocationsToDisk } = require('../data/allocationsStore');
-
-// Helper: Compute live unsettled gold holdings for a craftsman (0.01g precision)
-function computeCraftsmanHoldingBalance(craftsmanId, allocationsList = []) {
-  if (!craftsmanId) return { totalIssued: 0, totalReturned: 0, totalScrap: 0, unsettledGoldGrams: 0 };
-  const cAllocations = allocationsList.filter(a => 
-    (a.craftsmanId && a.craftsmanId.toLowerCase() === craftsmanId.toLowerCase()) ||
-    (a.craftsmanName && a.craftsmanName.toLowerCase() === craftsmanId.toLowerCase())
-  );
-  
-  let totalIssued = 0;
-  let totalReturned = 0;
-  let totalScrap = 0;
-  
-  cAllocations.forEach(a => {
-    const issued = parseFloat(a.goldIssuedGrams || a.netGoldIssuedGrams) || 0;
-    const returned = parseFloat(a.goldReturnedGrams || a.finishedItemGrams) || 0;
-    const scrap = parseFloat(a.scrapReturnedGrams) || 0;
-    totalIssued += issued;
-    totalReturned += returned;
-    totalScrap += scrap;
-  });
-  
-  const unsettledGoldGrams = Math.max(0, parseFloat((totalIssued - totalReturned - totalScrap).toFixed(2)));
-  return {
-    craftsmanId,
-    totalIssued: parseFloat(totalIssued.toFixed(2)),
-    totalReturned: parseFloat(totalReturned.toFixed(2)),
-    totalScrap: parseFloat(totalScrap.toFixed(2)),
-    unsettledGoldGrams
-  };
-}
-
 const { ensureDbConnected } = require('../db');
 const { getUnifiedLeaves } = require('./leaves');
 let { craftsmenList, designsMaster, timeLogsList } = require('../data/initialData');
