@@ -122,10 +122,10 @@ export default function AllocationsView({
   const [isSuiteDispatch, setIsSuiteDispatch] = useState(false);
   const [suiteName, setSuiteName] = useState('Bridal / Jewellery Suite');
   const [suiteItems, setSuiteItems] = useState([
-    { designCode: 'RNG-SOL-03', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '' },
-    { designCode: 'NCK-FLR-02', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '' },
-    { designCode: 'ERR-DRP-01', qty: 2, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '' }
-  ]);
+  { designCode: 'RNG-SOL-03', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
+  { designCode: 'NCK-FLR-02', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
+  { designCode: 'ERR-DRP-01', qty: 2, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' }
+]);
 
   // Visual Design Picker Modal State
   const [visualPickerState, setVisualPickerState] = useState(null);
@@ -265,122 +265,152 @@ export default function AllocationsView({
     return matchesMetal && matchesChannel && matchesMonth && matchesSearch;
   });
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const finalCraftsmanId = craftsmanId || (craftsmen && craftsmen[0] ? craftsmen[0].id : 'C001');
-    const finalDesignCode = designCode || (designs && designs[0] ? designs[0].code : 'RNG-SMP-01');
-    const finalQty = parseInt(qty, 10) || 1;
-    const assumed = customAssumedHours ? parseFloat(customAssumedHours) : calculatedAssumedHours;
+const handleSubmit = (e) => {
+  e.preventDefault();
+  const finalCraftsmanId = craftsmanId || (craftsmen && craftsmen[0] ? craftsmen[0].id : 'C001');
+  const finalDesignCode = designCode || (designs && designs[0] ? designs[0].code : 'RNG-SMP-01');
+  const finalQty = parseInt(qty, 10) || 1;
+  const assumed = customAssumedHours ? parseFloat(customAssumedHours) : calculatedAssumedHours;
 
-    // Safely resolve craftsman's active bench gold balance
-    const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
-    const craftsmanHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (finalCraftsmanId || '').toUpperCase());
-    const heldGrams = metalType && craftsmanHold?.byMetal?.[metalType] !== undefined
-      ? craftsmanHold.byMetal[metalType]
-      : (craftsmanHold?.totalGoldInHandGrams || 0);
-    const appliedOffsetGrams = useGoldOffset ? heldGrams : 0;
+  // Safely resolve craftsman's active bench gold balance
+  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+  const craftsmanHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (finalCraftsmanId || '').toUpperCase());
+  const heldGrams = metalType && craftsmanHold?.byMetal?.[metalType] !== undefined
+    ? craftsmanHold.byMetal[metalType]
+    : (craftsmanHold?.totalGoldInHandGrams || 0);
+  const appliedOffsetGrams = useGoldOffset ? heldGrams : 0;
 
-    const baseWorkOrder = workOrder || `WO-${channel.slice(0, 3)}-${Date.now().toString().slice(-4)}`;
-    const resolvedChannelName = channelName || (
-      channel === 'EXTERNAL_SHOP' ? 'External Jeweller Order' :
-      channel === 'OWN_SHOWROOM' ? 'Ashadi Branch Showroom' :
-      channel === 'FACTORY_STOCK' ? 'Central Factory Stock' : 'Owner VIP Special'
-    );
-    const resolvedDate = dispatchDate || new Date().toISOString().split('T')[0];
+  const baseWorkOrder = workOrder || `WO-${channel.slice(0, 3)}-${Date.now().toString().slice(-4)}`;
+  const resolvedChannelName = channelName || (
+    channel === 'EXTERNAL_SHOP' ? 'External Jeweller Order' :
+    channel === 'OWN_SHOWROOM' ? 'Ashadi Branch Showroom' :
+    channel === 'FACTORY_STOCK' ? 'Central Factory Stock' : 'Owner VIP Special'
+  );
+  const resolvedDate = dispatchDate || new Date().toISOString().split('T')[0];
 
-    if (isSuiteDispatch) {
-      // Sort items by nearest Due Date first so urgent items enter the bench queue ahead of later due dates
-      const sortedItems = [...suiteItems].sort((a, b) => {
-        if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-        if (a.dueDate) return -1;
-        if (b.dueDate) return 1;
-        return 0;
-      });
+  const existingNos = new Set((allocations || []).map(a => (a.workOrder || '').toUpperCase()));
 
-      let remainingOffsetPool = appliedOffsetGrams;
+  if (isSuiteDispatch) {
+    // Resolve each item's own order number (custom, or auto from its #position in the form)
+    const withNos = suiteItems.map((it, origIdx) => ({
+      ...it,
+      finalOrderNo:
+        (it.orderNo || '').trim() ||
+        (suiteItems.length > 1
+          ? `${baseWorkOrder}-${String(origIdx + 1).padStart(2, '0')}`
+          : baseWorkOrder)
+    }));
 
-      sortedItems.forEach((it, idx) => {
-        const d = (designs || []).find(x => x.code === it.designCode);
-        const itemQty = parseInt(it.qty, 10) || 1;
-        const unit = d ? d.totalSMT : 60;
-        const itemSMT = parseFloat((unit * itemQty).toFixed(1));
-        const itemAssumedHours = parseFloat((itemSMT / 60).toFixed(2));
-        const itemGold = it.goldIssuedGrams !== '' && it.goldIssuedGrams !== null && it.goldIssuedGrams !== undefined
-          ? parseFloat(it.goldIssuedGrams)
-          : null;
-
-        let itemOffset = 0;
-        if (useGoldOffset && itemGold && remainingOffsetPool > 0) {
-          itemOffset = parseFloat(Math.min(itemGold, remainingOffsetPool).toFixed(2));
-          remainingOffsetPool = parseFloat(Math.max(0, remainingOffsetPool - itemOffset).toFixed(2));
-        }
-
-        const itemWorkOrder = sortedItems.length > 1 ? `${baseWorkOrder}-${idx + 1}` : baseWorkOrder;
-
-        onAddAllocation({
-          craftsmanId: finalCraftsmanId,
-          dispatchTime: dispatchTime || '08:30',
-          dueDate: it.dueDate || dueDate || null,
-          assumedHours: itemAssumedHours,
-          actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
-          goldIssuedGrams: itemGold,
-          goldOffsetGrams: itemOffset,
-          netGoldIssuedGrams: itemGold !== null
-            ? Math.max(0, parseFloat((itemGold - itemOffset).toFixed(2)))
-            : null,
-          goldReturnedGrams: null,
-          channel,
-          channelName: resolvedChannelName,
-          workOrder: itemWorkOrder,
-          parentBatchOrder: baseWorkOrder,
-          suiteName: suiteName || null,
-          date: resolvedDate,
-          isSuite: false,
-          designCode: it.designCode,
-          designName: d?.name || it.designCode,
-          metalType: it.metalType || metalType || 'Gold 22K',
-          craftingMethod: it.craftingMethod || 'HANDMADE',
-          qtyAllocated: itemQty,
-          budgetedSMT: itemSMT
-        });
-      });
-    } else {
-      const payload = {
-        craftsmanId: finalCraftsmanId,
-        dispatchTime: dispatchTime || '08:30',
-        dueDate: dueDate || null,
-        assumedHours: assumed,
-        actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
-        goldIssuedGrams: goldIssuedGrams ? parseFloat(goldIssuedGrams) : null,
-        goldOffsetGrams: appliedOffsetGrams,
-        netGoldIssuedGrams: goldIssuedGrams
-          ? Math.max(0, parseFloat((parseFloat(goldIssuedGrams) - appliedOffsetGrams).toFixed(2)))
-          : null,
-        goldReturnedGrams: dispatchGoldReturned ? parseFloat(dispatchGoldReturned) : null,
-        channel,
-        channelName: resolvedChannelName,
-        workOrder: baseWorkOrder,
-        date: resolvedDate,
-        isSuite: false,
-        designCode: finalDesignCode,
-        metalType: metalType || 'Gold 22K',
-        craftingMethod: craftingMethodDispatch || 'HANDMADE',
-        qtyAllocated: finalQty,
-        budgetedSMT
-      };
-
-      onAddAllocation(payload);
+    // Duplicate check inside this batch
+    const nos = withNos.map(i => i.finalOrderNo.toUpperCase());
+    const dupInBatch = nos.find((n, i) => nos.indexOf(n) !== i);
+    if (dupInBatch) {
+      alert(`Duplicate Order No "${dupInBatch}" in this batch. Each item needs its own unique order number.`);
+      return;
     }
 
-    setShowModal(false);
-    setCustomAssumedHours('');
-    setDispatchActualHours('');
-    setGoldIssuedGrams('');
-    setDispatchGoldReturned('');
-    setDueDate('');
-    setUseGoldOffset(false);
-    setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '' })));
-  };
+    // Duplicate check against existing orders
+    const clash = nos.find(n => existingNos.has(n));
+    if (clash) {
+      alert(`Order No "${clash}" already exists. Please use a different number.`);
+      return;
+    }
+
+    // Sort by nearest Due Date first so urgent items enter the bench queue ahead
+    const sortedItems = [...withNos].sort((a, b) => {
+      if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+      if (a.dueDate) return -1;
+      if (b.dueDate) return 1;
+      return 0;
+    });
+
+    let remainingOffsetPool = appliedOffsetGrams;
+
+    sortedItems.forEach((it) => {
+      const d = (designs || []).find(x => x.code === it.designCode);
+      const itemQty = parseInt(it.qty, 10) || 1;
+      const unit = d ? d.totalSMT : 60;
+      const itemSMT = parseFloat((unit * itemQty).toFixed(1));
+      const itemAssumedHours = parseFloat((itemSMT / 60).toFixed(2));
+      const itemGold = it.goldIssuedGrams !== '' && it.goldIssuedGrams !== null && it.goldIssuedGrams !== undefined
+        ? parseFloat(it.goldIssuedGrams)
+        : null;
+
+      let itemOffset = 0;
+      if (useGoldOffset && itemGold && remainingOffsetPool > 0) {
+        itemOffset = parseFloat(Math.min(itemGold, remainingOffsetPool).toFixed(2));
+        remainingOffsetPool = parseFloat(Math.max(0, remainingOffsetPool - itemOffset).toFixed(2));
+      }
+
+      onAddAllocation({
+        craftsmanId: finalCraftsmanId,
+        dispatchTime: dispatchTime || '08:30',
+        dueDate: it.dueDate || dueDate || null,
+        assumedHours: itemAssumedHours,
+        actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
+        goldIssuedGrams: itemGold,
+        goldOffsetGrams: itemOffset,
+        netGoldIssuedGrams: itemGold !== null
+          ? Math.max(0, parseFloat((itemGold - itemOffset).toFixed(2)))
+          : null,
+        goldReturnedGrams: null,
+        channel,
+        channelName: resolvedChannelName,
+        workOrder: it.finalOrderNo,
+        parentBatchOrder: baseWorkOrder,
+        suiteName: suiteName || null,
+        date: resolvedDate,
+        isSuite: false,
+        designCode: it.designCode,
+        designName: d?.name || it.designCode,
+        metalType: it.metalType || metalType || 'Gold 22K',
+        craftingMethod: it.craftingMethod || 'HANDMADE',
+        qtyAllocated: itemQty,
+        budgetedSMT: itemSMT
+      });
+    });
+  } else {
+    if (existingNos.has(baseWorkOrder.toUpperCase())) {
+      alert(`Order No "${baseWorkOrder}" already exists. Please use a different number.`);
+      return;
+    }
+
+    const payload = {
+      craftsmanId: finalCraftsmanId,
+      dispatchTime: dispatchTime || '08:30',
+      dueDate: dueDate || null,
+      assumedHours: assumed,
+      actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
+      goldIssuedGrams: goldIssuedGrams ? parseFloat(goldIssuedGrams) : null,
+      goldOffsetGrams: appliedOffsetGrams,
+      netGoldIssuedGrams: goldIssuedGrams
+        ? Math.max(0, parseFloat((parseFloat(goldIssuedGrams) - appliedOffsetGrams).toFixed(2)))
+        : null,
+      goldReturnedGrams: dispatchGoldReturned ? parseFloat(dispatchGoldReturned) : null,
+      channel,
+      channelName: resolvedChannelName,
+      workOrder: baseWorkOrder,
+      date: resolvedDate,
+      isSuite: false,
+      designCode: finalDesignCode,
+      metalType: metalType || 'Gold 22K',
+      craftingMethod: craftingMethodDispatch || 'HANDMADE',
+      qtyAllocated: finalQty,
+      budgetedSMT
+    };
+
+    onAddAllocation(payload);
+  }
+
+  setShowModal(false);
+  setCustomAssumedHours('');
+  setDispatchActualHours('');
+  setGoldIssuedGrams('');
+  setDispatchGoldReturned('');
+  setDueDate('');
+  setUseGoldOffset(false);
+  setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '', orderNo: '' })));
+};
 
   const handleOpenEditModal = (alloc) => {
     setSelectedAllocForEdit(alloc);
@@ -1791,342 +1821,369 @@ export default function AllocationsView({
               ) : (
                 /* Multi-Item / Multi-Order Dispatch Repeater (Per-Item Route, Gold Issued g & Individual Due Date) */
                 <div style={{
-                  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(180, 83, 9, 0.05) 100%)',
-                  border: '1px solid rgba(245, 158, 11, 0.35)',
-                  borderRadius: '8px',
-                  padding: '12px 14px',
-                  marginBottom: '14px'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Crown size={16} color="#fbbf24" />
-                      <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#fbbf24' }}>
-                        Multi-Order Batch Items (Creates Linked Individual Cards & QR Slips)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextDesign = designs && designs.length > suiteItems.length ? designs[suiteItems.length] : (designs && designs[0] ? designs[0] : null);
-                        setSuiteItems(prev => [
-                          ...prev,
-                          {
-                            designCode: nextDesign ? nextDesign.code : 'RNG-SMP-01',
-                            qty: 1,
-                            metalType: nextDesign?.metalType || metalType || 'Gold 22K',
-                            craftingMethod: nextDesign?.craftingMethod || 'HANDMADE',
-                            goldIssuedGrams: '',
-                            dueDate: ''
-                          }
-                        ]);
-                      }}
-                      style={{
-                        background: 'rgba(245, 158, 11, 0.2)',
-                        border: '1px solid rgba(245, 158, 11, 0.5)',
-                        color: '#fbbf24',
-                        padding: '4px 10px',
-                        borderRadius: '6px',
-                        fontSize: '11px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <Plus size={12} /> Add Item / Order
-                    </button>
-                  </div>
+  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(180, 83, 9, 0.05) 100%)',
+  border: '1px solid rgba(245, 158, 11, 0.35)',
+  borderRadius: '8px',
+  padding: '12px 14px',
+  marginBottom: '14px'
+}}>
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <Crown size={16} color="#fbbf24" />
+      <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#fbbf24' }}>
+        Multi-Order Batch Items (Creates Linked Individual Cards & QR Slips)
+      </span>
+    </div>
+    <button
+      type="button"
+      onClick={() => {
+        const nextDesign = designs && designs.length > suiteItems.length ? designs[suiteItems.length] : (designs && designs[0] ? designs[0] : null);
+        setSuiteItems(prev => [
+          ...prev,
+          {
+            designCode: nextDesign ? nextDesign.code : 'RNG-SMP-01',
+            qty: 1,
+            metalType: nextDesign?.metalType || metalType || 'Gold 22K',
+            craftingMethod: nextDesign?.craftingMethod || 'HANDMADE',
+            goldIssuedGrams: '',
+            dueDate: '',
+            orderNo: ''
+          }
+        ]);
+      }}
+      style={{
+        background: 'rgba(245, 158, 11, 0.2)',
+        border: '1px solid rgba(245, 158, 11, 0.5)',
+        color: '#fbbf24',
+        padding: '4px 10px',
+        borderRadius: '6px',
+        fontSize: '11px',
+        fontWeight: 'bold',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4px'
+      }}
+    >
+      <Plus size={12} /> Add Item / Order
+    </button>
+  </div>
 
-                  {/* Batch / Suite Title */}
-                  <div style={{ marginBottom: '10px' }}>
-                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '4px' }}>
-                      Batch / Collection Reference Name
-                    </label>
-                    <input 
-                      type="text" 
-                      style={{ width: '100%', fontSize: '12px', fontWeight: 'bold', color: '#fef08a' }}
-                      value={suiteName}
-                      onChange={(e) => setSuiteName(e.target.value)}
-                      placeholder="e.g. Bridal Set / Multi-Item Daily Batch"
-                    />
-                  </div>
+  {/* Batch / Suite Title */}
+  <div style={{ marginBottom: '10px' }}>
+    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '4px' }}>
+      Batch / Collection Reference Name
+    </label>
+    <input
+      type="text"
+      style={{ width: '100%', fontSize: '12px', fontWeight: 'bold', color: '#fef08a' }}
+      value={suiteName}
+      onChange={(e) => setSuiteName(e.target.value)}
+      placeholder="e.g. Bridal Set / Multi-Item Daily Batch"
+    />
+  </div>
 
-                  {/* Multi-Order Items List */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
-                    {suiteItems.map((item, idx) => {
-                      const d = (designs || []).find(x => x.code === item.designCode);
-                      const unitSMT = d ? d.totalSMT : 60;
-                      const itemSMT = (unitSMT * (parseInt(item.qty, 10) || 1)).toFixed(1);
-                      const itemMethod = item.craftingMethod || 'HANDMADE';
+  {/* Multi-Order Items List */}
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+    {suiteItems.map((item, idx) => {
+      const d = (designs || []).find(x => x.code === item.designCode);
+      const unitSMT = d ? d.totalSMT : 60;
+      const itemSMT = (unitSMT * (parseInt(item.qty, 10) || 1)).toFixed(1);
+      const itemMethod = item.craftingMethod || 'HANDMADE';
 
-                      return (
-                        <div 
-                          key={idx} 
-                          style={{ 
-                            background: 'rgba(15, 23, 42, 0.75)',
-                            padding: '10px 12px',
-                            borderRadius: '8px',
-                            border: '1px solid rgba(255, 255, 255, 0.1)'
-                          }}
-                        >
-                          <div style={{ 
-                            display: 'grid', 
-                            gridTemplateColumns: 'auto minmax(130px, 1.3fr) auto 134px 78px 74px auto', 
-                            gap: '6px', 
-                            alignItems: 'center'
-                          }}>
-                            <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', padding: '3px 6px', background: 'rgba(245, 158, 11, 0.15)', borderRadius: '4px' }}>
-                              #{idx + 1}
-                            </span>
+      return (
+        <div
+          key={idx}
+          style={{
+            background: 'rgba(15, 23, 42, 0.75)',
+            padding: '10px 12px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.1)'
+          }}
+        >
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'auto minmax(130px, 1.3fr) auto 134px 78px 74px auto',
+            gap: '6px',
+            alignItems: 'center'
+          }}>
+            <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', padding: '3px 6px', background: 'rgba(245, 158, 11, 0.15)', borderRadius: '4px' }}>
+              #{idx + 1}
+            </span>
 
-                            <select
-                              style={{ width: '100%', minWidth: 0, fontSize: '11.5px', fontWeight: '600' }}
-                              value={item.designCode}
-                              onChange={(e) => {
-                                const newCode = e.target.value;
-                                const selectedD = (designs || []).find(ds => ds.code === newCode);
-                                setSuiteItems(prev => prev.map((it, i) => i === idx ? {
-                                  ...it,
-                                  designCode: newCode,
-                                  craftingMethod: selectedD?.craftingMethod || it.craftingMethod || 'HANDMADE'
-                                } : it));
-                              }}
-                            >
-                              {(designs || []).map(ds => (
-                                <option key={ds.code} value={ds.code}>
-                                  {ds.code} — {ds.name} ({ds.totalSMT}m)
-                                </option>
-                              ))}
-                            </select>
+            <select
+              style={{ width: '100%', minWidth: 0, fontSize: '11.5px', fontWeight: '600' }}
+              value={item.designCode}
+              onChange={(e) => {
+                const newCode = e.target.value;
+                const selectedD = (designs || []).find(ds => ds.code === newCode);
+                setSuiteItems(prev => prev.map((it, i) => i === idx ? {
+                  ...it,
+                  designCode: newCode,
+                  craftingMethod: selectedD?.craftingMethod || it.craftingMethod || 'HANDMADE'
+                } : it));
+              }}
+            >
+              {(designs || []).map(ds => (
+                <option key={ds.code} value={ds.code}>
+                  {ds.code} — {ds.name} ({ds.totalSMT}m)
+                </option>
+              ))}
+            </select>
 
-                            <button
-                              type="button"
-                              onClick={() => setVisualPickerState({
-                                isOpen: true,
-                                mode: 'SUITE_DISPATCH',
-                                itemIdx: idx,
-                                craftsman: selectedCraftsman,
-                                currentDesignCode: item.designCode
-                              })}
-                              style={{
-                                padding: '6px 8px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 'bold',
-                                background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.25), rgba(180, 83, 9, 0.25))',
-                                border: '1px solid rgba(212, 175, 55, 0.55)',
-                                color: '#fef08a',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                whiteSpace: 'nowrap'
-                              }}
-                              title="Open Visual Photo Gallery to pick design"
-                            >
-                              <Camera size={12} />
-                              <span>Browse</span>
-                            </button>
+            <button
+              type="button"
+              onClick={() => setVisualPickerState({
+                isOpen: true,
+                mode: 'SUITE_DISPATCH',
+                itemIdx: idx,
+                craftsman: selectedCraftsman,
+                currentDesignCode: item.designCode
+              })}
+              style={{
+                padding: '6px 8px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: 'bold',
+                background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.25), rgba(180, 83, 9, 0.25))',
+                border: '1px solid rgba(212, 175, 55, 0.55)',
+                color: '#fef08a',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                whiteSpace: 'nowrap'
+              }}
+              title="Open Visual Photo Gallery to pick design"
+            >
+              <Camera size={12} />
+              <span>Browse</span>
+            </button>
 
-                            {/* Per-Item Manufacturing Route Selector */}
-                            <select
-                              style={{
-                                width: '100%',
-                                fontSize: '11px',
-                                fontWeight: 'bold',
-                                color: itemMethod === 'CASTING' ? '#fb923c' : itemMethod === 'CNC_LASER' ? '#38bdf8' : '#fbbf24',
-                                background: '#0a0f1d'
-                              }}
-                              value={itemMethod}
-                              onChange={(e) => {
-                                const newMethod = e.target.value;
-                                setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, craftingMethod: newMethod } : it));
-                              }}
-                              title="Manufacturing Route for this specific piece"
-                            >
-                              <option value="HANDMADE">🔨 Handmade</option>
-                              <option value="CASTING">🔥 Casting</option>
-                              <option value="CNC_LASER">⚡ CNC / Laser</option>
-                            </select>
+            <select
+              style={{
+                width: '100%',
+                fontSize: '11px',
+                fontWeight: 'bold',
+                color: itemMethod === 'CASTING' ? '#fb923c' : itemMethod === 'CNC_LASER' ? '#38bdf8' : '#fbbf24',
+                background: '#0a0f1d'
+              }}
+              value={itemMethod}
+              onChange={(e) => {
+                const newMethod = e.target.value;
+                setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, craftingMethod: newMethod } : it));
+              }}
+              title="Manufacturing Route for this specific piece"
+            >
+              <option value="HANDMADE">🔨 Handmade</option>
+              <option value="CASTING">🔥 Casting</option>
+              <option value="CNC_LASER">⚡ CNC / Laser</option>
+            </select>
 
-                            {/* Qty Input */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input 
-                                type="number"
-                                min="1"
-                                max="50"
-                                value={item.qty}
-                                onChange={(e) => {
-                                  const newQty = parseInt(e.target.value, 10) || 1;
-                                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, qty: newQty } : it));
-                                }}
-                                style={{ 
-                                  width: '54px', 
-                                  padding: '4px 2px',
-                                  fontSize: '13px', 
-                                  textAlign: 'center', 
-                                  fontWeight: 'bold', 
-                                  border: '1px solid rgba(245, 158, 11, 0.55)', 
-                                  color: '#fef08a',
-                                  background: '#0a0f1d'
-                                }}
-                              />
-                              <span style={{ fontSize: '10px', color: '#94a3b8' }}>pcs</span>
-                            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={item.qty}
+                onChange={(e) => {
+                  const newQty = parseInt(e.target.value, 10) || 1;
+                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, qty: newQty } : it));
+                }}
+                style={{
+                  width: '54px',
+                  padding: '4px 2px',
+                  fontSize: '13px',
+                  textAlign: 'center',
+                  fontWeight: 'bold',
+                  border: '1px solid rgba(245, 158, 11, 0.55)',
+                  color: '#fef08a',
+                  background: '#0a0f1d'
+                }}
+              />
+              <span style={{ fontSize: '10px', color: '#94a3b8' }}>pcs</span>
+            </div>
 
-                            <div style={{ fontSize: '10.5px', color: '#38bdf8', textAlign: 'right', fontWeight: 'bold', lineHeight: '1.2' }}>
-                              {itemSMT}m <span style={{ fontSize: '9px', color: '#94a3b8', display: 'block' }}>({unitSMT}m ea)</span>
-                            </div>
+            <div style={{ fontSize: '10.5px', color: '#38bdf8', textAlign: 'right', fontWeight: 'bold', lineHeight: '1.2' }}>
+              {itemSMT}m <span style={{ fontSize: '9px', color: '#94a3b8', display: 'block' }}>({unitSMT}m ea)</span>
+            </div>
 
-                            <button
-                              type="button"
-                              disabled={suiteItems.length <= 1}
-                              onClick={() => {
-                                if (suiteItems.length > 1) {
-                                  setSuiteItems(prev => prev.filter((_, i) => i !== idx));
-                                }
-                              }}
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: suiteItems.length <= 1 ? '#475569' : '#f87171',
-                                cursor: suiteItems.length <= 1 ? 'not-allowed' : 'pointer',
-                                padding: '2px'
-                              }}
-                              title="Remove this item"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+            <button
+              type="button"
+              disabled={suiteItems.length <= 1}
+              onClick={() => {
+                if (suiteItems.length > 1) {
+                  setSuiteItems(prev => prev.filter((_, i) => i !== idx));
+                }
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: suiteItems.length <= 1 ? '#475569' : '#f87171',
+                cursor: suiteItems.length <= 1 ? 'not-allowed' : 'pointer',
+                padding: '2px'
+              }}
+              title="Remove this item"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
 
-                          {/* Per-Item Gold Issued (g) & Individual Delivery Due Date Row */}
-                          <div style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr',
-                            gap: '10px',
-                            marginTop: '8px',
-                            paddingTop: '8px',
-                            borderTop: '1px dashed rgba(255, 255, 255, 0.08)'
-                          }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', whiteSpace: 'nowrap' }}>
-                                ⚖️ Gold Issued (g):
-                              </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                placeholder="e.g. 12.50"
-                                value={item.goldIssuedGrams || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val } : it));
-                                }}
-                                style={{
-                                  flex: 1,
-                                  fontSize: '12px',
-                                  fontWeight: 'bold',
-                                  color: '#fef08a',
-                                  background: '#0a0f1d',
-                                  padding: '4px 8px'
-                                }}
-                              />
-                            </div>
+          {/* Per-Item Order No, Gold Issued (g) & Due Date Row */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: '1.2fr 1fr 1fr',
+            gap: '10px',
+            marginTop: '8px',
+            paddingTop: '8px',
+            borderTop: '1px dashed rgba(255, 255, 255, 0.08)'
+          }}>
+            {/* NEW: Per-item Order No */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#34d399', whiteSpace: 'nowrap' }}>
+                🔖 Order No:
+              </label>
+              <input
+                type="text"
+                value={item.orderNo || ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, orderNo: val } : it));
+                }}
+                placeholder={`${workOrder || 'WO'}-${String(idx + 1).padStart(2, '0')}`}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: '12px',
+                  fontWeight: 'bold',
+                  color: '#34d399',
+                  background: '#0a0f1d',
+                  padding: '4px 8px'
+                }}
+                title="Leave empty to auto-generate from the batch Work Order #"
+              />
+            </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#38bdf8', whiteSpace: 'nowrap' }}>
-                                🎯 Item Due Date:
-                              </label>
-                              <input
-                                type="date"
-                                min={dispatchDate}
-                                value={item.dueDate || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, dueDate: val } : it));
-                                }}
-                                style={{
-                                  flex: 1,
-                                  fontSize: '12px',
-                                  fontWeight: 'bold',
-                                  color: '#38bdf8',
-                                  background: '#0a0f1d',
-                                  padding: '4px 8px'
-                                }}
-                              />
-                            </div>
-                          </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', whiteSpace: 'nowrap' }}>
+                ⚖️ Gold Issued (g):
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="e.g. 12.50"
+                value={item.goldIssuedGrams || ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val } : it));
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: '12px',
+                  fontWeight: 'bold',
+                  color: '#fef08a',
+                  background: '#0a0f1d',
+                  padding: '4px 8px'
+                }}
+              />
+            </div>
 
-                          {d && (
-                            <div
-                              onClick={() => setVisualPickerState({
-                                isOpen: true,
-                                mode: 'SUITE_DISPATCH',
-                                itemIdx: idx,
-                                craftsman: selectedCraftsman,
-                                currentDesignCode: item.designCode
-                              })}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px',
-                                marginTop: '7px',
-                                padding: '5px 10px',
-                                background: 'rgba(255, 255, 255, 0.03)',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(255, 255, 255, 0.07)',
-                                cursor: 'pointer'
-                              }}
-                              title="Click to preview full photo & change design"
-                            >
-                              <img
-                                src={getDesignDisplayImage(d)}
-                                alt={d.name}
-                                style={{
-                                  width: '24px',
-                                  height: '24px',
-                                  borderRadius: '4px',
-                                  objectFit: 'cover',
-                                  border: '1px solid rgba(212, 175, 55, 0.45)',
-                                  flexShrink: 0
-                                }}
-                                onError={(e) => {
-                                  e.currentTarget.onerror = null;
-                                  e.currentTarget.src = getLuxuryJewellerySvg('Ring', item.metalType || metalType);
-                                }}
-                              />
-                              <span style={{ fontSize: '11.5px', color: '#e2e8f0', fontWeight: '500', flex: 1 }}>
-                                {d.name}
-                              </span>
-                              <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 'bold' }}>
-                                {d.totalSMT}m
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#38bdf8', whiteSpace: 'nowrap' }}>
+                🎯 Item Due Date:
+              </label>
+              <input
+                type="date"
+                min={dispatchDate}
+                value={item.dueDate || ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, dueDate: val } : it));
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: '12px',
+                  fontWeight: 'bold',
+                  color: '#38bdf8',
+                  background: '#0a0f1d',
+                  padding: '4px 8px'
+                }}
+              />
+            </div>
+          </div>
 
-                  {/* Batch Aggregation Summary Banner */}
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    background: 'rgba(245, 158, 11, 0.15)',
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(245, 158, 11, 0.3)',
-                    fontSize: '11px',
-                    color: '#fef08a'
-                  }}>
-                    <span>Total: <strong>{suiteTotalQty} pcs</strong> ({suiteItems.length} linked orders)</span>
-                    <span>Total Gold: <strong style={{ color: '#fbbf24' }}>{suiteTotalGold}g</strong></span>
-                    <span>Combined SMT: <strong style={{ color: '#fff', fontSize: '12px' }}>{suiteTotalSMT.toFixed(1)} min ({(suiteTotalSMT / 60).toFixed(1)} hrs)</strong></span>
-                  </div>
-                </div>
+          {d && (
+            <div
+              onClick={() => setVisualPickerState({
+                isOpen: true,
+                mode: 'SUITE_DISPATCH',
+                itemIdx: idx,
+                craftsman: selectedCraftsman,
+                currentDesignCode: item.designCode
+              })}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                marginTop: '7px',
+                padding: '5px 10px',
+                background: 'rgba(255, 255, 255, 0.03)',
+                borderRadius: '6px',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
+                cursor: 'pointer'
+              }}
+              title="Click to preview full photo & change design"
+            >
+              <img
+                src={getDesignDisplayImage(d)}
+                alt={d.name}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  borderRadius: '4px',
+                  objectFit: 'cover',
+                  border: '1px solid rgba(212, 175, 55, 0.45)',
+                  flexShrink: 0
+                }}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = getLuxuryJewellerySvg('Ring', item.metalType || metalType);
+                }}
+              />
+              <span style={{ fontSize: '11.5px', color: '#e2e8f0', fontWeight: '500', flex: 1 }}>
+                {d.name}
+              </span>
+              <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 'bold' }}>
+                {d.totalSMT}m
+              </span>
+            </div>
+          )}
+        </div>
+      );
+    })}
+  </div>
+
+  {/* Batch Aggregation Summary Banner */}
+  <div style={{
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '6px',
+    background: 'rgba(245, 158, 11, 0.15)',
+    padding: '6px 10px',
+    borderRadius: '6px',
+    border: '1px solid rgba(245, 158, 11, 0.3)',
+    fontSize: '11px',
+    color: '#fef08a'
+  }}>
+    <span>Total: <strong>{suiteTotalQty} pcs</strong> ({suiteItems.length} linked orders)</span>
+    <span>Total Gold: <strong style={{ color: '#fbbf24' }}>{suiteTotalGold}g</strong></span>
+    <span>Combined SMT: <strong style={{ color: '#fff', fontSize: '12px' }}>{suiteTotalSMT.toFixed(1)} min ({(suiteTotalSMT / 60).toFixed(1)} hrs)</strong></span>
+  </div>
+</div>
               )}
 
               {!isSuiteDispatch && (
