@@ -2029,91 +2029,99 @@ const handleSubmit = (e) => {
             </button>
           </div>
 
-          {/* Per-Item Order No, Gold Issued (g) & Due Date Row */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: '1.2fr 1fr 1fr',
-            gap: '10px',
-            marginTop: '8px',
-            paddingTop: '8px',
-            borderTop: '1px dashed rgba(255, 255, 255, 0.08)'
-          }}>
-            {/* NEW: Per-item Order No */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#34d399', whiteSpace: 'nowrap' }}>
-                🔖 Order No:
-              </label>
-              <input
-                type="text"
-                value={item.orderNo || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, orderNo: val } : it));
-                }}
-                placeholder={`${workOrder || 'WO'}-${String(idx + 1).padStart(2, '0')}`}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: '12px',
-                  fontWeight: 'bold',
-                  color: '#34d399',
-                  background: '#0a0f1d',
-                  padding: '4px 8px'
-                }}
-                title="Leave empty to auto-generate from the batch Work Order #"
-              />
-            </div>
+         {/* Per-Item Order No, Gold Issued (g) & Due Date */}
+<div style={{
+  marginTop: '8px',
+  paddingTop: '8px',
+  borderTop: '1px dashed rgba(255, 255, 255, 0.08)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '8px'
+}}>
+  {/* Row 1: Order No (full width) */}
+  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#34d399', whiteSpace: 'nowrap' }}>
+      🔖 Order No:
+    </label>
+    <input
+      type="text"
+      value={item.orderNo || ''}
+      onChange={(e) => {
+        const val = e.target.value;
+        setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, orderNo: val } : it));
+      }}
+      placeholder={`${workOrder || 'WO'}-${String(idx + 1).padStart(2, '0')}`}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        fontSize: '12px',
+        fontWeight: 'bold',
+        color: '#34d399',
+        background: '#0a0f1d',
+        padding: '4px 8px'
+      }}
+      title="Leave empty to auto-generate from the batch Work Order #"
+    />
+  </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', whiteSpace: 'nowrap' }}>
-                ⚖️ Gold Issued (g):
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                placeholder="e.g. 12.50"
-                value={item.goldIssuedGrams || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val } : it));
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: '12px',
-                  fontWeight: 'bold',
-                  color: '#fef08a',
-                  background: '#0a0f1d',
-                  padding: '4px 8px'
-                }}
-              />
-            </div>
+  {/* Row 2: Gold Issued + Due Date (2 columns) */}
+  <div style={{
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gap: '10px'
+  }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#fbbf24', whiteSpace: 'nowrap' }}>
+        ⚖️ Gold Issued (g):
+      </label>
+      <input
+        type="number"
+        step="0.01"
+        placeholder="e.g. 12.50"
+        value={item.goldIssuedGrams || ''}
+        onChange={(e) => {
+          const val = e.target.value;
+          setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val } : it));
+        }}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          width: '100%',
+          fontSize: '12px',
+          fontWeight: 'bold',
+          color: '#fef08a',
+          background: '#0a0f1d',
+          padding: '4px 8px'
+        }}
+      />
+    </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#38bdf8', whiteSpace: 'nowrap' }}>
-                🎯 Item Due Date:
-              </label>
-              <input
-                type="date"
-                min={dispatchDate}
-                value={item.dueDate || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, dueDate: val } : it));
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: '12px',
-                  fontWeight: 'bold',
-                  color: '#38bdf8',
-                  background: '#0a0f1d',
-                  padding: '4px 8px'
-                }}
-              />
-            </div>
-          </div>
-
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+      <label style={{ fontSize: '11px', fontWeight: 'bold', color: '#38bdf8', whiteSpace: 'nowrap' }}>
+        🎯 Item Due Date:
+      </label>
+      <input
+        type="date"
+        min={dispatchDate}
+        value={item.dueDate || ''}
+        onChange={(e) => {
+          const val = e.target.value;
+          setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, dueDate: val } : it));
+        }}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          width: '100%',
+          fontSize: '12px',
+          fontWeight: 'bold',
+          color: '#38bdf8',
+          background: '#0a0f1d',
+          padding: '4px 8px'
+        }}
+      />
+    </div>
+  </div>
+</div>
           {d && (
             <div
               onClick={() => setVisualPickerState({
