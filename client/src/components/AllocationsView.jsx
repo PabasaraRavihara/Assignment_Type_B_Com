@@ -326,6 +326,15 @@ const handleSubmit = async (e) => {
 
     let remainingOffsetPool = appliedOffsetGrams;
 
+    // Chain items: each item starts when the previous item's ETA ends
+    const skillTierForEta = selectedCraftsman?.skillTier || 'Grade B';
+    let chainStartMin = timeStringToMinutes(dispatchTime || '08:30', 510);
+    let chainDate = resolvedDate;
+    const toHHMM = (mins) => {
+      const m = ((Math.round(mins) % 1440) + 1440) % 1440;
+      return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    };
+
     // Send ONE item at a time and wait, so each order gets its own unique AL- id on the server
     for (const it of sortedItems) {
       const d = (designs || []).find(x => x.code === it.designCode);
@@ -343,9 +352,14 @@ const handleSubmit = async (e) => {
         remainingOffsetPool = parseFloat(Math.max(0, remainingOffsetPool - itemOffset).toFixed(2));
       }
 
+      // This item starts where the previous one ended
+      const itemEta = calculateDynamicETA(chainStartMin, itemSMT, skillTierForEta, chainDate);
+      const itemDispatchTime = toHHMM(chainStartMin);
+      const itemDate = chainDate;
+
       await onAddAllocation({
         craftsmanId: finalCraftsmanId,
-        dispatchTime: dispatchTime || '08:30',
+        dispatchTime: itemDispatchTime,
         dueDate: it.dueDate || dueDate || null,
         assumedHours: itemAssumedHours,
         actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
@@ -360,7 +374,7 @@ const handleSubmit = async (e) => {
         workOrder: it.finalOrderNo,
         parentBatchOrder: baseWorkOrder,
         suiteName: suiteName || null,
-        date: resolvedDate,
+        date: itemDate,
         isSuite: false,
         designCode: it.designCode,
         designName: d?.name || it.designCode,
@@ -369,6 +383,10 @@ const handleSubmit = async (e) => {
         qtyAllocated: itemQty,
         budgetedSMT: itemSMT
       });
+
+      // Next item starts at this item's ETA
+      chainStartMin = (itemEta?.targetETAMinutes ?? (chainStartMin + itemSMT)) % 1440;
+      chainDate = itemEta?.targetDate || chainDate;
     }
   } else {
     if (existingNos.has(baseWorkOrder.toUpperCase())) {
@@ -412,7 +430,6 @@ const handleSubmit = async (e) => {
   setUseGoldOffset(false);
   setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '', orderNo: '' })));
 };
-
   const handleOpenEditModal = (alloc) => {
     setSelectedAllocForEdit(alloc);
     const allocMetal = alloc.metalType || (alloc.designCode && alloc.designCode.startsWith('PLT-') ? 'Platinum 950' : alloc.designCode && alloc.designCode.startsWith('SLV-') ? 'Silver 925' : 'Gold 22K');
