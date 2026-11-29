@@ -28,6 +28,47 @@ const formatApiError = (err) => {
   return err.message || 'Operation failed.';
 };
 
+const allocKey = (item) => item.id || item.workOrder || String(item._id);
+
+/**
+ * Merge server allocations with local state.
+ * The SERVER is the source of truth. Local-only items (not on the server) are kept
+ * ONLY if they were modified locally in the last 30s (e.g. optimistic update in flight).
+ * This stops deleted / cleared orders from being "resurrected" from stale local state or cache.
+ * Recently edited items (last 10s) keep their local values over the server copy.
+ */
+const mergeAllocations = (prev, fetched, recentRef, clearedAt) => {
+  const now = Date.now();
+  const map = new Map();
+  (fetched || []).forEach(item => {
+    const key = allocKey(item);
+    if (key) map.set(key, item);
+  });
+
+  const justCleared = now - clearedAt < 15000;
+
+  (prev || []).forEach(localItem => {
+    const key = allocKey(localItem);
+    if (!key) return;
+    const recent =
+      recentRef.current[localItem.id] ||
+      (localItem.workOrder && recentRef.current[localItem.workOrder]) ||
+      (localItem._id && recentRef.current[String(localItem._id)]);
+
+    const serverItem = map.get(key);
+    if (!serverItem) {
+      // Keep local-only item only if it was touched very recently and we did not just clear everything
+      if (!justCleared && recent && now - recent.timestamp < 30000) {
+        map.set(key, localItem);
+      }
+    } else if (recent && now - recent.timestamp < 10000) {
+      map.set(key, { ...serverItem, ...recent.data });
+    }
+  });
+
+  return Array.from(map.values());
+};
+
 export default function App() {
   const [theme, setTheme] = useState(() => {
     try {
@@ -154,6 +195,8 @@ export default function App() {
   const [targetFloorDate, setTargetFloorDate] = useState(null);
   const globalToastTimerRef = useRef(null);
   const recentLocalUpdatesRef = useRef({});
+  // Timestamp of the last successful "Clear All Orders" - prevents stale local data being resurrected
+  const clearedAtRef = useRef(0);
 
   const triggerGlobalScanNotification = (notif) => {
     if (!notif) return;
@@ -274,33 +317,8 @@ export default function App() {
       }
       if (allocRes.status === 'fulfilled' && allocRes.value?.data) {
         const fetched = allocRes.value.data.allocations || [];
-        const now = Date.now();
         setAllocations(prev => {
-          const map = new Map();
-          fetched.forEach(item => {
-            const key = item.id || item.workOrder || String(item._id);
-            if (key) map.set(key, item);
-          });
-
-          // Overlay active local modifications (breaks, completions, recent edits) from prev / localStorage
-          (prev || []).forEach(localItem => {
-            const key = localItem.id || localItem.workOrder || String(localItem._id);
-            if (!key) return;
-            const serverItem = map.get(key);
-            if (!serverItem) {
-              map.set(key, localItem);
-            } else {
-              const recent = recentLocalUpdatesRef.current[localItem.id] || 
-                             (localItem.workOrder && recentLocalUpdatesRef.current[localItem.workOrder]) ||
-                             (localItem._id && recentLocalUpdatesRef.current[String(localItem._id)]);
-
-              if (recent && (now - recent.timestamp < 10000)) {
-                map.set(key, { ...serverItem, ...recent.data });
-              }
-            }
-          });
-
-          const merged = Array.from(map.values());
+          const merged = mergeAllocations(prev, fetched, recentLocalUpdatesRef, clearedAtRef.current);
           try {
             localStorage.setItem('ashadi_cached_allocations', JSON.stringify(merged));
           } catch (e) {}
@@ -441,33 +459,7 @@ export default function App() {
         if (!isSubscribed) return;
         if (res.data?.allocations && Array.isArray(res.data.allocations)) {
           setAllocations(prev => {
-            const rawAllocs = res.data.allocations;
-            const now = Date.now();
-            const map = new Map();
-            rawAllocs.forEach(item => {
-              const key = item.id || item.workOrder || String(item._id);
-              if (key) map.set(key, item);
-            });
-
-            // Overlay active local modifications from prev or recentLocalUpdatesRef
-            (prev || []).forEach(localItem => {
-              const key = localItem.id || localItem.workOrder || String(localItem._id);
-              if (!key) return;
-              const serverItem = map.get(key);
-              if (!serverItem) {
-                map.set(key, localItem);
-              } else {
-                const recent = recentLocalUpdatesRef.current[localItem.id] || 
-                               (localItem.workOrder && recentLocalUpdatesRef.current[localItem.workOrder]) ||
-                               (localItem._id && recentLocalUpdatesRef.current[String(localItem._id)]);
-
-                if (recent && (now - recent.timestamp < 10000)) {
-                  map.set(key, { ...serverItem, ...recent.data });
-                }
-              }
-            });
-
-            const newAllocs = Array.from(map.values());
+            const newAllocs = mergeAllocations(prev, res.data.allocations, recentLocalUpdatesRef, clearedAtRef.current);
             try {
               localStorage.setItem('ashadi_cached_allocations', JSON.stringify(newAllocs));
             } catch (e) {}
@@ -523,10 +515,10 @@ export default function App() {
             // Detect if any order's status, hours, or times changed remotely on another device
             const hasChanged = newAllocs.length !== prev.length || newAllocs.some(na => {
               const pa = prev.find(p => (p.id && p.id === na.id) || (p.workOrder && p.workOrder === na.workOrder));
-              return !pa || 
-                     pa.status !== na.status || 
-                     pa.actualHours !== na.actualHours || 
-                     pa.dispatchTime !== na.dispatchTime || 
+              return !pa ||
+                     pa.status !== na.status ||
+                     pa.actualHours !== na.actualHours ||
+                     pa.dispatchTime !== na.dispatchTime ||
                      pa.qtyAllocated !== na.qtyAllocated ||
                      pa.goldReturnedGrams !== na.goldReturnedGrams;
             });
@@ -734,7 +726,7 @@ export default function App() {
   };
 
   const handleUpdateAllocation = async (allocId, updatedData) => {
-    // Record local update with 30s freeze against stale polling overwrites
+    // Record local update with freeze against stale polling overwrites
     const now = Date.now();
     recentLocalUpdatesRef.current[allocId] = { data: updatedData, timestamp: now };
     if (updatedData?.workOrder) {
@@ -775,8 +767,8 @@ export default function App() {
         // Auto-Bridge: If this allocation was completed, auto-sync into Piecework Time Tracker
         if (syncedTimeLog) {
           setTimeLogs(prev => {
-            const existingIdx = prev.findIndex(t => 
-              (syncedTimeLog.allocId && t.allocId === syncedTimeLog.allocId) || 
+            const existingIdx = prev.findIndex(t =>
+              (syncedTimeLog.allocId && t.allocId === syncedTimeLog.allocId) ||
               (!syncedTimeLog.allocId && t.id === syncedTimeLog.id)
             );
             if (existingIdx !== -1) {
@@ -806,6 +798,7 @@ export default function App() {
   const handleDeleteAllocation = async (allocId) => {
     try {
       await api.delete(`/allocations/${allocId}`);
+      delete recentLocalUpdatesRef.current[allocId];
       setAllocations(prev => {
         const remaining = prev.filter(a => a.id !== allocId && a._id !== allocId && String(a._id) !== allocId);
         try {
@@ -816,19 +809,32 @@ export default function App() {
       loadData();
     } catch (err) {
       console.error('Failed to delete allocation', err);
+      alert('Failed to delete order: ' + formatApiError(err));
     }
   };
 
   const handleClearAllAllocations = async () => {
     try {
-      await api.post('/allocations/clear-all');
+      const res = await api.post('/allocations/clear-all');
+
+      // Block any stale local data from being merged back in for the next 15s
+      clearedAtRef.current = Date.now();
+      recentLocalUpdatesRef.current = {};
       try {
         localStorage.removeItem('ashadi_cached_allocations');
       } catch (e) {}
+
       setAllocations([]);
-      loadData();
+      await loadData();
+
+      const count = res?.data?.deletedCount ?? res?.data?.deleted ?? '';
+      alert(`All sample orders cleared successfully${count !== '' ? ` (${count} removed)` : ''}.`);
     } catch (err) {
       console.error('Failed to clear allocations', err);
+      alert('Clear Sample Orders failed: ' + formatApiError(err) +
+        (err.response?.status ? ` (HTTP ${err.response.status})` : '') +
+        '\n\nCheck that POST /api/allocations/clear-all exists on the server.');
+      await loadData();
     }
   };
 
@@ -918,8 +924,8 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Navbar 
-        activeTab={activeTab} 
+      <Navbar
+        activeTab={activeTab}
         setActiveTab={(tab) => {
           if (tab === 'allocations' || tab === 'floor') {
             try {
@@ -928,7 +934,7 @@ export default function App() {
             } catch (e) {}
           }
           setActiveTab(tab);
-        }} 
+        }}
         craftsmenCount={craftsmen.length || 63}
         todayAbsentCount={todayLeavesCount}
         adminUser={adminUser}
@@ -939,13 +945,13 @@ export default function App() {
         onOpenChangePassword={() => setShowChangePasswordModal(true)}
         onLogout={handleLogout}
       />
-      
+
       <ErrorBoundary onReset={() => setActiveTab('dashboard')}>
         <main className="page-container">
           {activeTab === 'dashboard' && (
-            <DashboardView 
-              metrics={metrics} 
-              loading={loading} 
+            <DashboardView
+              metrics={metrics}
+              loading={loading}
               craftsmen={craftsmen}
               designs={designs}
               timeLogs={timeLogs}
@@ -960,23 +966,23 @@ export default function App() {
                 const dateToSet = opts?.date || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ashadi_selected_date') : null);
                 if (dateToSet) setTargetFloorDate(dateToSet);
                 setActiveTab(tab);
-              }} 
+              }}
             />
           )}
 
           {activeTab === 'craftsmen' && (
-            <CraftsmenView 
-              craftsmen={craftsmen} 
+            <CraftsmenView
+              craftsmen={craftsmen}
               allocations={allocations}
               designs={designs}
-              onAddCraftsman={handleAddCraftsman} 
+              onAddCraftsman={handleAddCraftsman}
               onUpdateCraftsman={handleUpdateCraftsman}
               onDeleteCraftsman={handleDeleteCraftsman}
             />
           )}
 
           {activeTab === 'leaves' && (
-            <LeavesView 
+            <LeavesView
               leaves={leaves}
               craftsmen={craftsmen}
               onAddLeave={handleAddLeave}
@@ -986,18 +992,18 @@ export default function App() {
           )}
 
           {activeTab === 'designs' && (
-            <DesignsView 
-              designs={designs} 
+            <DesignsView
+              designs={designs}
               onAddDesign={handleAddDesign}
               onUpdateDesign={handleUpdateDesign}
             />
           )}
 
           {(activeTab === 'allocations' || activeTab === 'floor') && (
-            <AllocationsView 
-              allocations={allocations} 
-              craftsmen={craftsmen} 
-              designs={designs} 
+            <AllocationsView
+              allocations={allocations}
+              craftsmen={craftsmen}
+              designs={designs}
               leaves={leaves}
               clientShops={clientShops}
               targetDate={targetFloorDate}
@@ -1012,36 +1018,36 @@ export default function App() {
           )}
 
           {activeTab === 'tracker' && (
-            <TimeTrackerView 
-              timeLogs={timeLogs} 
-              craftsmen={craftsmen} 
-              designs={designs} 
-              onAddTimeLog={handleAddTimeLog} 
+            <TimeTrackerView
+              timeLogs={timeLogs}
+              craftsmen={craftsmen}
+              designs={designs}
+              onAddTimeLog={handleAddTimeLog}
               onUpdateTimeLog={handleUpdateTimeLog}
             />
           )}
 
           {(activeTab === 'monthlyReport' || activeTab === 'report') && (
-            <ReportHubView 
+            <ReportHubView
               allocations={allocations}
               craftsmen={craftsmen}
               designs={designs}
               leaves={leaves}
               selectedDate={today}
               adminUser={adminUser}
-              onNavigateTab={(tab) => setActiveTab(tab)} 
+              onNavigateTab={(tab) => setActiveTab(tab)}
             />
           )}
 
           {/* Discreet Footer with Developer API Trigger & Developer Credit */}
-          <footer style={{ 
-            marginTop: '45px', 
-            padding: '20px 14px 14px 14px', 
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)', 
-            display: 'flex', 
-            justifyContent: 'space-between', 
-            alignItems: 'center', 
-            flexWrap: 'wrap', 
+          <footer style={{
+            marginTop: '45px',
+            padding: '20px 14px 14px 14px',
+            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
             gap: '12px',
             fontSize: '11.5px',
             color: '#64748b'
@@ -1049,12 +1055,12 @@ export default function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span>Ashadi Jewellers Workshop Production & Labour Costing System • {craftsmen.length || 63} Benches</span>
               <span style={{ color: 'rgba(212, 175, 55, 0.4)' }}>•</span>
-              <span style={{ 
-                color: '#cbd5e1', 
-                fontWeight: '600', 
-                display: 'inline-flex', 
-                alignItems: 'center', 
-                gap: '6px' 
+              <span style={{
+                color: '#cbd5e1',
+                fontWeight: '600',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
               }}>
                 <span className="footer-engineer-pill" style={{
                   background: 'linear-gradient(135deg, rgba(212, 175, 55, 0.3) 0%, rgba(180, 130, 20, 0.2) 100%)',
@@ -1072,11 +1078,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowApiDocsModal(true)}
-              style={{ 
-                background: 'transparent', 
-                border: 'none', 
-                color: '#64748b', 
-                fontSize: '11px', 
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#64748b',
+                fontSize: '11px',
                 cursor: 'pointer',
                 opacity: 0.8,
                 display: 'inline-flex',
@@ -1134,8 +1140,8 @@ export default function App() {
                 {globalScanNotification.timeStr}
               </span>
             </div>
-            <button 
-              type="button" 
+            <button
+              type="button"
               onClick={() => setGlobalScanNotification(null)}
               style={{
                 background: 'rgba(255, 255, 255, 0.08)',
@@ -1215,11 +1221,11 @@ export default function App() {
               setActiveTab('allocations');
               setGlobalScanNotification(null);
               setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('ashadi:highlight_bench', { 
-                  detail: { 
+                window.dispatchEvent(new CustomEvent('ashadi:highlight_bench', {
+                  detail: {
                     craftsmanId: globalScanNotification.craftsmanId,
-                    date: globalScanNotification.date 
-                  } 
+                    date: globalScanNotification.date
+                  }
                 }));
               }, 150);
             }}
@@ -1263,9 +1269,9 @@ export default function App() {
 
       {/* Admin Change Password Modal */}
       {showChangePasswordModal && (
-        <ChangePasswordModal 
-          isOpen={showChangePasswordModal} 
-          onClose={() => setShowChangePasswordModal(false)} 
+        <ChangePasswordModal
+          isOpen={showChangePasswordModal}
+          onClose={() => setShowChangePasswordModal(false)}
         />
       )}
 
