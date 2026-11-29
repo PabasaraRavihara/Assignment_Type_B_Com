@@ -2161,7 +2161,69 @@ export default function AllocationsView({
                 </div>
               )}
 
-              {/* Craftsman Bench Gold Holding & Auto-Offset Guard */}
+              {/* 🔒 Craftsman Live Gold Holding Ledger & Pre-Dispatch Clearance Lock Guard */}
+              {(() => {
+                const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+                const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
+                const totalHeldGrams = metalType && cHold?.byMetal?.[metalType] !== undefined
+                  ? cHold.byMetal[metalType]
+                  : (cHold?.totalGoldInHandGrams || 0);
+                const heldOrders = (cHold?.unsettledOrders || []).filter(o => !metalType || o.metalType === metalType);
+                const issuedNum = isSuiteDispatch ? suiteTotalGold : (parseFloat(goldIssuedGrams) || 0);
+                const offsetGrams = useGoldOffset ? Math.min(issuedNum || totalHeldGrams, totalHeldGrams) : 0;
+                const netVaultIssue = Math.max(0, parseFloat((issuedNum - offsetGrams).toFixed(2)));
+                const isDispatchLocked = totalHeldGrams > 0 && !useGoldOffset;
+
+                if (totalHeldGrams <= 0) return null;
+
+                return (
+                  <div style={{
+                    background: isDispatchLocked 
+                      ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.18) 0%, rgba(127, 29, 29, 0.28) 100%)'
+                      : 'linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(180, 83, 9, 0.10) 100%)',
+                    border: isDispatchLocked ? '1.5px solid #ef4444' : '1px solid rgba(245, 158, 11, 0.45)',
+                    borderRadius: '10px',
+                    padding: '12px 16px',
+                    marginBottom: '16px',
+                    fontSize: '12px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <span style={{ color: isDispatchLocked ? '#fca5a5' : '#fbbf24', fontWeight: '900', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span>{isDispatchLocked ? '🔒 PRE-DISPATCH GOLD CLEARANCE LOCK ACTIVE' : '👑 Live Gold Holding Ledger'}</span>
+                      </span>
+                      <span style={{ fontSize: '11.5px', fontWeight: '900', color: isDispatchLocked ? '#f87171' : '#fde68a' }}>
+                        Unsettled: {totalHeldGrams.toFixed(2)}g ({heldOrders.length} open jobs)
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', color: '#cbd5e1', marginBottom: '10px', lineHeight: '1.4' }}>
+                      Craftsman <strong>{craftsmanId}</strong> currently holds <strong>{totalHeldGrams.toFixed(2)}g</strong> of unsettled {metalType || 'metal'} on the bench. New gold issue is locked until old gold is returned to vault or Auto-Offset is enabled.
+                    </div>
+
+                    <label style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      cursor: 'pointer',
+                      background: 'rgba(10, 15, 29, 0.75)',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: useGoldOffset ? '1.5px solid #10b981' : '1px solid rgba(239, 68, 68, 0.5)'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={useGoldOffset}
+                        onChange={(e) => setUseGoldOffset(e.target.checked)}
+                        style={{ width: '16px', height: '16px', accentColor: '#10b981' }}
+                      />
+                      <span style={{ color: useGoldOffset ? '#34d399' : '#fef08a', fontWeight: 'bold', fontSize: '12px' }}>
+                        Enable Auto-Offset on New Order (Deduct {totalHeldGrams.toFixed(2)}g from holdings)
+                        {issuedNum > 0 && ` ➔ Vault issue net: ${netVaultIssue.toFixed(2)}g`}
+                      </span>
+                    </label>
+                  </div>
+                );
+              })()}
               {(() => {
                 const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
                 const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
@@ -2374,7 +2436,25 @@ export default function AllocationsView({
                 <button type="button" className="btn-ghost-secondary" onClick={() => setShowModal(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-gold-primary">
+                {(() => {
+                  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+                  const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
+                  const totalHeldGrams = metalType && cHold?.byMetal?.[metalType] !== undefined
+                    ? cHold.byMetal[metalType]
+                    : (cHold?.totalGoldInHandGrams || 0);
+                  const isDispatchLocked = totalHeldGrams > 0 && !useGoldOffset;
+
+                  return (
+                    <button 
+                      type="submit" 
+                      className="btn-gold-primary"
+                      disabled={isDispatchLocked}
+                      style={isDispatchLocked ? { opacity: 0.5, cursor: 'not-allowed', background: '#475569', borderColor: '#64748b', color: '#94a3b8' } : {}}
+                    >
+                      {isDispatchLocked ? '🔒 DISPATCH LOCKED (Enable Auto-Offset First)' : (isSuiteDispatch ? `Dispatch All ${suiteItems.length} Linked Orders` : 'Save Order Record')}
+                    </button>
+                  );
+                })()}
                   {isSuiteDispatch ? `Dispatch All ${suiteItems.length} Linked Orders` : 'Save Order Record'}
                 </button>
               </div>
@@ -2975,7 +3055,25 @@ export default function AllocationsView({
                   <button type="button" className="btn-ghost-secondary" onClick={() => setShowEditModal(false)}>
                     Cancel
                   </button>
-                  <button type="submit" className="btn-gold-primary">
+                  {(() => {
+                  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+                  const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
+                  const totalHeldGrams = metalType && cHold?.byMetal?.[metalType] !== undefined
+                    ? cHold.byMetal[metalType]
+                    : (cHold?.totalGoldInHandGrams || 0);
+                  const isDispatchLocked = totalHeldGrams > 0 && !useGoldOffset;
+
+                  return (
+                    <button 
+                      type="submit" 
+                      className="btn-gold-primary"
+                      disabled={isDispatchLocked}
+                      style={isDispatchLocked ? { opacity: 0.5, cursor: 'not-allowed', background: '#475569', borderColor: '#64748b', color: '#94a3b8' } : {}}
+                    >
+                      {isDispatchLocked ? '🔒 DISPATCH LOCKED (Enable Auto-Offset First)' : (isSuiteDispatch ? `Dispatch All ${suiteItems.length} Linked Orders` : 'Save Order Record')}
+                    </button>
+                  );
+                })()}
                     Save Real Values
                   </button>
                 </div>
