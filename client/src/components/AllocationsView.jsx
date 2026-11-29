@@ -355,12 +355,12 @@ const handleSubmit = async (e) => {
 
       // This item starts where the previous one ended
       const itemEta = calculateDynamicETA(chainStartMin, itemSMT, skillTierForEta, chainDate);
-      const itemDispatchTime = toHHMM(chainStartMin);
+      const itemDispatchTime = chainDate === resolvedDate ? toHHMM(chainStartMin) : '23:30';
       const itemDate = chainDate;
 
       await onAddAllocation({
         craftsmanId: finalCraftsmanId,
-        dispatchTime: dispatchTime || '08:30',
+        dispatchTime: itemDispatchTime,
         dueDate: it.dueDate || dueDate || null,
         assumedHours: itemAssumedHours,
         actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
