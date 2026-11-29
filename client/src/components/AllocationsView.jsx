@@ -265,7 +265,7 @@ export default function AllocationsView({
     return matchesMetal && matchesChannel && matchesMonth && matchesSearch;
   });
 
-const handleSubmit = (e) => {
+const handleSubmit = async (e) => {
   e.preventDefault();
   const finalCraftsmanId = craftsmanId || (craftsmen && craftsmen[0] ? craftsmen[0].id : 'C001');
   const finalDesignCode = designCode || (designs && designs[0] ? designs[0].code : 'RNG-SMP-01');
@@ -326,7 +326,8 @@ const handleSubmit = (e) => {
 
     let remainingOffsetPool = appliedOffsetGrams;
 
-    sortedItems.forEach((it) => {
+    // Send ONE item at a time and wait, so each order gets its own unique AL- id on the server
+    for (const it of sortedItems) {
       const d = (designs || []).find(x => x.code === it.designCode);
       const itemQty = parseInt(it.qty, 10) || 1;
       const unit = d ? d.totalSMT : 60;
@@ -342,7 +343,7 @@ const handleSubmit = (e) => {
         remainingOffsetPool = parseFloat(Math.max(0, remainingOffsetPool - itemOffset).toFixed(2));
       }
 
-      onAddAllocation({
+      await onAddAllocation({
         craftsmanId: finalCraftsmanId,
         dispatchTime: dispatchTime || '08:30',
         dueDate: it.dueDate || dueDate || null,
@@ -368,7 +369,7 @@ const handleSubmit = (e) => {
         qtyAllocated: itemQty,
         budgetedSMT: itemSMT
       });
-    });
+    }
   } else {
     if (existingNos.has(baseWorkOrder.toUpperCase())) {
       alert(`Order No "${baseWorkOrder}" already exists. Please use a different number.`);
@@ -399,7 +400,7 @@ const handleSubmit = (e) => {
       budgetedSMT
     };
 
-    onAddAllocation(payload);
+    await onAddAllocation(payload);
   }
 
   setShowModal(false);
