@@ -360,7 +360,7 @@ const handleSubmit = async (e) => {
 
       await onAddAllocation({
         craftsmanId: finalCraftsmanId,
-        dispatchTime: itemDispatchTime,
+        dispatchTime: dispatchTime || '08:30',
         dueDate: it.dueDate || dueDate || null,
         assumedHours: itemAssumedHours,
         actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
@@ -375,7 +375,7 @@ const handleSubmit = async (e) => {
         workOrder: it.finalOrderNo,
         parentBatchOrder: baseWorkOrder,
         suiteName: suiteName || null,
-        date: itemDate,
+        date: resolvedDate,
         isSuite: false,
         designCode: it.designCode,
         designName: d?.name || it.designCode,
