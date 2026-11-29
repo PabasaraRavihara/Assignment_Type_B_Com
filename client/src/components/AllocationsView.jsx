@@ -2374,25 +2374,9 @@ export default function AllocationsView({
                 <button type="button" className="btn-ghost-secondary" onClick={() => setShowModal(false)}>
                   Cancel
                 </button>
-                {(() => {
-                  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
-                  const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
-                  const totalHeldGrams = metalType && cHold?.byMetal?.[metalType] !== undefined
-                    ? cHold.byMetal[metalType]
-                    : (cHold?.totalGoldInHandGrams || 0);
-                  const isDispatchLocked = totalHeldGrams > 0 && !useGoldOffset;
-
-                  return (
-                    <button 
-                      type="submit" 
-                      className="btn-gold-primary"
-                      disabled={isDispatchLocked}
-                      style={isDispatchLocked ? { opacity: 0.5, cursor: 'not-allowed', background: '#475569', borderColor: '#64748b', color: '#94a3b8' } : {}}
-                    >
-                      {isDispatchLocked ? '🔒 DISPATCH LOCKED (Enable Auto-Offset First)' : (isSuiteDispatch ? `Dispatch All ${suiteItems.length} Linked Orders` : 'Save Order Record')}
-                    </button>
-                  );
-                })()}
+                <button type="submit" className="btn-gold-primary">
+                  {isSuiteDispatch ? `Dispatch All ${suiteItems.length} Linked Orders` : 'Save Order Record'}
+                </button>
               </div>
             </form>
           </div>
@@ -2991,25 +2975,9 @@ export default function AllocationsView({
                   <button type="button" className="btn-ghost-secondary" onClick={() => setShowEditModal(false)}>
                     Cancel
                   </button>
-                  {(() => {
-                    const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
-                    const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (editForm.craftsmanId || '').toUpperCase());
-                    const totalHeldGrams = editForm.metalType && cHold?.byMetal?.[editForm.metalType] !== undefined
-                      ? cHold.byMetal[editForm.metalType]
-                      : (cHold?.totalGoldInHandGrams || 0);
-                    const isDispatchLocked = totalHeldGrams > 0 && !useGoldOffset;
-
-                    return (
-                      <button 
-                        type="submit" 
-                        className="btn-gold-primary"
-                        disabled={isDispatchLocked}
-                        style={isDispatchLocked ? { opacity: 0.5, cursor: 'not-allowed', background: '#475569', borderColor: '#64748b', color: '#94a3b8' } : {}}
-                      >
-                        {isDispatchLocked ? '🔒 DISPATCH LOCKED (Enable Auto-Offset First)' : 'Save Real Values'}
-                      </button>
-                    );
-                  })()}
+                  <button type="submit" className="btn-gold-primary">
+                    Save Real Values
+                  </button>
                 </div>
               </div>
             </form>
