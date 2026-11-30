@@ -602,7 +602,32 @@ export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) =
       }
     }
   });
-
+  // FIFO: offsets booked on newer orders clear the oldest unsettled gold first
+  const offsetPool = new Map();
+  (allocations || []).forEach(o => {
+    const off = parseFloat(o.goldOffsetGrams) || 0;
+    if (off > 0) {
+      const k = `${(o.craftsmanId || '').toUpperCase()}|${o.metalType || 'Gold 22K'}`;
+      offsetPool.set(k, (offsetPool.get(k) || 0) + off);
+    }
+  });
+  holdingsMap.forEach((entry, cKey) => {
+    const past = entry.unsettledOrders
+      .filter(u => u.reason === 'Unreturned Scrap / Excess Gold')
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    past.forEach(u => {
+      const k = `${cKey}|${u.metalType}`;
+      const pool = offsetPool.get(k) || 0;
+      if (pool <= 0) return;
+      const used = Math.min(pool, u.unsettledGrams);
+      offsetPool.set(k, pool - used);
+      u.unsettledGrams = parseFloat((u.unsettledGrams - used).toFixed(3));
+      entry.unsettledPastGoldGrams = parseFloat((entry.unsettledPastGoldGrams - used).toFixed(3));
+      entry.totalGoldInHandGrams = parseFloat((entry.totalGoldInHandGrams - used).toFixed(3));
+      entry.byMetal[u.metalType] = parseFloat(((entry.byMetal[u.metalType] || 0) - used).toFixed(3));
+    });
+    entry.unsettledOrders = entry.unsettledOrders.filter(u => u.unsettledGrams > 0.05);
+  });
   return Array.from(holdingsMap.values()).sort((a, b) => b.totalGoldInHandGrams - a.totalGoldInHandGrams);
 };
 
