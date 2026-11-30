@@ -353,10 +353,22 @@ const handleSubmit = async (e) => {
         remainingOffsetPool = parseFloat(Math.max(0, remainingOffsetPool - itemOffset).toFixed(2));
       }
 
-      // This item starts where the previous one ended
+            // This item starts where the previous one ended
       const itemEta = calculateDynamicETA(chainStartMin, itemSMT, skillTierForEta, chainDate);
       const itemDispatchTime = chainDate === resolvedDate ? toHHMM(chainStartMin) : '23:30';
       const itemDate = chainDate;
+
+      // Per-item origin / client / metal (defaults to the form's current values)
+      const channelDefaults = {
+        EXTERNAL_SHOP: 'External Jeweller Order',
+        OWN_SHOWROOM: 'Ashadi Branch Showroom',
+        FACTORY_STOCK: 'Central Factory Stock',
+        OWNER_SPECIAL: 'Owner VIP Special'
+      };
+      const itemChannel = it.channel || channel;
+      const itemChannelName = it.channelName ||
+        (it.channel && it.channel !== channel ? channelDefaults[itemChannel] : resolvedChannelName);
+      const itemMetal = it.metalType || metalType || 'Gold 22K';
 
       await onAddAllocation({
         craftsmanId: finalCraftsmanId,
@@ -370,8 +382,8 @@ const handleSubmit = async (e) => {
           ? Math.max(0, parseFloat((itemGold - itemOffset).toFixed(2)))
           : null,
         goldReturnedGrams: null,
-        channel,
-        channelName: resolvedChannelName,
+        channel: itemChannel,
+        channelName: itemChannelName,
         workOrder: it.finalOrderNo,
         parentBatchOrder: baseWorkOrder,
         suiteName: suiteName || null,
@@ -379,7 +391,7 @@ const handleSubmit = async (e) => {
         isSuite: false,
         designCode: it.designCode,
         designName: d?.name || it.designCode,
-        metalType: it.metalType || metalType || 'Gold 22K',
+        metalType: itemMetal,
         craftingMethod: it.craftingMethod || 'HANDMADE',
         qtyAllocated: itemQty,
         budgetedSMT: itemSMT
@@ -1375,7 +1387,7 @@ const handlePrintBatchOf = (alloc) => {
                   </div>
                 </div>
 
-                <div>
+                <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
                     Order Origin / Channel
                   </label>
@@ -1399,7 +1411,7 @@ const handlePrintBatchOf = (alloc) => {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
-                <div>
+                <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                     <label style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', margin: 0 }}>
                       {channel === 'EXTERNAL_SHOP' ? 'Partner Retail Jeweller Shop' : 'Client / Destination Name'}
@@ -1561,7 +1573,7 @@ const handlePrintBatchOf = (alloc) => {
                   </select>
                 </div>
 
-                <div>
+                <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                     <label style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', margin: 0 }}>
                       Precious Metal / Karat
