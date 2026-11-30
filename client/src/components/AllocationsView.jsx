@@ -123,9 +123,9 @@ export default function AllocationsView({
   const [isSuiteDispatch, setIsSuiteDispatch] = useState(false);
   const [suiteName, setSuiteName] = useState('Bridal / Jewellery Suite');
   const [suiteItems, setSuiteItems] = useState([
-  { designCode: 'RNG-SOL-03', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
-  { designCode: 'NCK-FLR-02', qty: 1, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
-  { designCode: 'ERR-DRP-01', qty: 2, metalType: 'Gold 22K', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' }
+  { designCode: 'RNG-SOL-03', qty: 1, metalType: '', channel: '', channelName: '', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
+  { designCode: 'NCK-FLR-02', qty: 1, metalType: '', channel: '', channelName: '', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' },
+  { designCode: 'ERR-DRP-01', qty: 2, metalType: '', channel: '', channelName: '', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' }
 ]);
 
   // Visual Design Picker Modal State
@@ -1884,14 +1884,16 @@ const handlePrintBatchOf = (alloc) => {
         setSuiteItems(prev => [
           ...prev,
           {
-            designCode: nextDesign ? nextDesign.code : 'RNG-SMP-01',
-            qty: 1,
-            metalType: nextDesign?.metalType || metalType || 'Gold 22K',
-            craftingMethod: nextDesign?.craftingMethod || 'HANDMADE',
-            goldIssuedGrams: '',
-            dueDate: '',
-            orderNo: ''
-          }
+  designCode: nextDesign ? nextDesign.code : 'RNG-SMP-01',
+  qty: 1,
+  metalType: '',
+  channel: '',
+  channelName: '',
+  craftingMethod: nextDesign?.craftingMethod || 'HANDMADE',
+  goldIssuedGrams: '',
+  dueDate: '',
+  orderNo: ''
+}
         ]);
       }}
       style={{
@@ -2106,6 +2108,160 @@ const handlePrintBatchOf = (alloc) => {
       title="Leave empty to auto-generate from the batch Work Order #"
     />
   </div>
+    {/* Row 1b: Per-item Order Origin, Client and Metal */}
+  {(() => {
+    const effCh = item.channel || channel;
+    const lblStyle = { display: 'block', fontSize: '10px', fontWeight: 'bold', color: '#94a3b8', marginBottom: '3px', textTransform: 'uppercase' };
+    const fieldStyle = { width: '100%', minWidth: 0, fontSize: '11.5px', fontWeight: 'bold', color: '#e2e8f0', background: '#0a0f1d', padding: '5px 6px' };
+    const setField = (patch) => setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, ...patch } : it));
+    const shownClient = item.channelName || (item.channel ? '' : channelName);
+
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr)', gap: '8px' }}>
+        {/* Order Origin / Channel */}
+        <div style={{ minWidth: 0 }}>
+          <label style={lblStyle}>🏷️ Order Origin / Channel</label>
+          <select
+            style={fieldStyle}
+            value={item.channel || ''}
+            onChange={(e) => {
+              const ch = e.target.value;
+              let chName = '';
+              if (ch === 'EXTERNAL_SHOP') chName = 'Swarna Jewellers (Pettah)';
+              if (ch === 'OWN_SHOWROOM') chName = 'Ashadi Main Branch (Kaduwela)';
+              if (ch === 'FACTORY_STOCK') chName = 'Central Factory Finished Goods Stock';
+              if (ch === 'OWNER_SPECIAL') chName = 'Chairman / Owner Private VIP Commission';
+              setField({ channel: ch, channelName: chName });
+            }}
+          >
+            <option value="">↳ Same as top</option>
+            <option value="EXTERNAL_SHOP">External Jeweller Shop (B2B Contract)</option>
+            <option value="OWN_SHOWROOM">Ashadi Branch Showrooms (Internal)</option>
+            <option value="FACTORY_STOCK">Central Factory Buffer Stock</option>
+            <option value="OWNER_SPECIAL">Owner &amp; VIP Private Orders</option>
+          </select>
+        </div>
+
+        {/* Client / Destination */}
+        <div style={{ minWidth: 0 }}>
+          <label style={lblStyle}>
+            {effCh === 'EXTERNAL_SHOP' ? '🏪 Partner Retail Jeweller Shop' : '🏪 Client / Destination Name'}
+          </label>
+
+          {effCh === 'EXTERNAL_SHOP' ? (
+            <select
+              style={{ ...fieldStyle, color: '#fef08a' }}
+              value={shownClient}
+              onChange={(e) => setField({ channelName: e.target.value })}
+            >
+              <option value="">-- Select Registered External Shop --</option>
+              {(clientShops || []).map(s => (
+                <option key={s.id} value={`${s.name} (${s.location})`}>
+                  {s.name} — {s.location} (Loss: {s.agreedLossPct}%)
+                </option>
+              ))}
+            </select>
+          ) : effCh === 'OWN_SHOWROOM' ? (
+            <div>
+              <input
+                type="text"
+                list={`showroom-branches-list-${idx}`}
+                style={{ ...fieldStyle, color: '#93c5fd' }}
+                value={shownClient}
+                onChange={(e) => setField({ channelName: e.target.value })}
+                placeholder="e.g. Ashadi Main Branch (Kaduwela)"
+              />
+              <datalist id={`showroom-branches-list-${idx}`}>
+                <option value="Ashadi Main Branch (Kaduwela)" />
+                <option value="Ashadi Branch (Galle)" />
+                <option value="Ashadi Branch (Negombo)" />
+              </datalist>
+              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
+                {[
+                  { label: 'Kaduwela (Main Branch)', val: 'Ashadi Main Branch (Kaduwela)' },
+                  { label: 'Galle', val: 'Ashadi Branch (Galle)' },
+                  { label: 'Negombo', val: 'Ashadi Branch (Negombo)' }
+                ].map(b => (
+                  <button
+                    key={b.label}
+                    type="button"
+                    onClick={() => setField({ channel: item.channel || channel, channelName: b.val })}
+                    style={{
+                      background: shownClient === b.val ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255, 255, 255, 0.05)',
+                      border: shownClient === b.val ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.15)',
+                      color: shownClient === b.val ? '#38bdf8' : '#94a3b8',
+                      borderRadius: '4px',
+                      padding: '1px 6px',
+                      fontSize: '9.5px',
+                      cursor: 'pointer',
+                      fontWeight: shownClient === b.val ? 'bold' : 'normal'
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <input
+              type="text"
+              style={fieldStyle}
+              value={shownClient}
+              onChange={(e) => setField({ channelName: e.target.value })}
+              placeholder="e.g. Central Factory Finished Goods Stock"
+            />
+          )}
+        </div>
+
+        {/* Precious Metal / Karat */}
+        <div style={{ minWidth: 0 }}>
+          <label style={lblStyle}>🥇 Precious Metal / Karat</label>
+          <select
+            style={{ ...fieldStyle, color: '#fef08a' }}
+            value={item.metalType || ''}
+            onChange={(e) => setField({ metalType: e.target.value })}
+          >
+            <option value="">↳ Same as top</option>
+            <optgroup label="🟡 High Karat Traditional Gold">
+              <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 3.2%)</option>
+              <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.5%)</option>
+            </optgroup>
+            <optgroup label="✨ 18K Commercial Gold (Gem & Bridal)">
+              <option value="Gold 18K Yellow">Gold 18K Yellow (750 Standard • Ceiling 3.0%)</option>
+              <option value="Gold 18K White">Gold 18K White (750 Nickel/Palladium • Ceiling 3.0%)</option>
+              <option value="Gold 18K Rose">Gold 18K Rose (750 Pink Copper • Ceiling 3.0%)</option>
+            </optgroup>
+            <optgroup label="🌟 14K & 9K Gold (Export & Modern Jewellery)">
+              <option value="Gold 14K Yellow">Gold 14K Yellow (585 Export • Ceiling 2.8%)</option>
+              <option value="Gold 14K White">Gold 14K White (585 Rhodium • Ceiling 2.8%)</option>
+              <option value="Gold 14K Rose">Gold 14K Rose (585 Pink • Ceiling 2.8%)</option>
+              <option value="Gold 9K">Gold 9K (375 British Standard • Ceiling 2.5%)</option>
+            </optgroup>
+            <optgroup label="💎 Platinum & Palladium (High-End Master Grade)">
+              <option value="Platinum 950">Platinum 950 (High-Purity 1768°C • Ceiling 1.8% • Grade A)</option>
+              <option value="Platinum 900">Platinum 900 (10% Iridium • Ceiling 1.8% • Grade A)</option>
+              <option value="Palladium 950">Palladium 950 (Hypoallergenic Luxury • Ceiling 1.8%)</option>
+            </optgroup>
+            <optgroup label="⚪ Silver Alloys">
+              <option value="Silver 925">Silver 925 (Sterling Silver • Ceiling 5.5%)</option>
+              <option value="Silver 999">Silver 999 (Fine Pure Silver • Ceiling 5.0%)</option>
+            </optgroup>
+            <optgroup label="🥉 Base & Prototype Metals">
+              <option value="Brass / Bronze">Brass / Bronze (Master Model Prototype • Ceiling 6.0%)</option>
+              <option value="Copper">Copper (Forming Sheet / Blank • Ceiling 6.0%)</option>
+            </optgroup>
+            {customMetalsList.filter(m => !STANDARD_METALS.some(sm => sm.id === m)).length > 0 && (
+              <optgroup label="⚙️ Custom Registered Metals">
+                {customMetalsList.filter(m => !STANDARD_METALS.some(sm => sm.id === m)).map(m => (
+                  <option key={m} value={m}>{m} (Custom Alloy)</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </div>
+      </div>
+    );
+  })()}
 
   {/* Row 2: Gold Issued + Due Date (2 columns) */}
   <div style={{
