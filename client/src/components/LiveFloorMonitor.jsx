@@ -246,6 +246,9 @@ export default function LiveFloorMonitor({
   const [vaultScrapGrams, setVaultScrapGrams] = useState('');
   const [vaultGoldReturned, setVaultGoldReturned] = useState('');
   const [vaultCompletedQty, setVaultCompletedQty] = useState(1);
+  const [vaultCarryForward, setVaultCarryForward] = useState(false);
+
+  useEffect(() => { setVaultCarryForward(false); }, [completingAlloc]);
   const vaultModalRef = useRef(null);
   const vaultActualHoursInputRef = useRef(null);
 
@@ -837,6 +840,30 @@ export default function LiveFloorMonitor({
   }, [enrichedFloorOrders, autoOverdueAlarm, isPastDate, simulationMode]);
 
   // Handle Quick Check-In / Vault Modal Submission
+  // Next unfinished order in the same craftsman's queue that has gold issued in the same metal
+  const getNextQueuedGoldOrder = (order) => {
+    if (!order || !Array.isArray(allocations)) return null;
+    const isDoneOrder = (o) => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
+    const sameKey = (o) => String(o.craftsmanId || '').toUpperCase() === String(order.craftsmanId || '').toUpperCase()
+      && (o.metalType || 'Gold 22K') === (order.metalType || 'Gold 22K');
+    const qKey = (o) => [
+      o.date || '9999-12-31',
+      String(timeStringToMinutes(o.orderGivenTime || o.dispatchTime || o.orderStartTime, 435)).padStart(5, '0'),
+      o.createdAt || ''
+    ].join('|');
+    const myId = order.id || order._id;
+    const myKey = qKey(order);
+    const candidates = allocations
+      .filter(o => (o.id || o._id) !== myId && sameKey(o) && !isDoneOrder(o) && (parseFloat(o.goldIssuedGrams) || 0) > 0)
+      .filter(o => qKey(o) >= myKey)
+      .sort((x, y) => qKey(x).localeCompare(qKey(y)));
+    for (const o of candidates) {
+      const need = (parseFloat(o.goldIssuedGrams) || 0) - (parseFloat(o.goldOffsetGrams) || 0);
+      if (need > 0.005) return { order: o, needGrams: parseFloat(need.toFixed(3)) };
+    }
+    return null;
+  };
+
   const handleConfirmVaultReturn = (e) => {
     e.preventDefault();
     if (!completingAlloc || !onUpdateAllocation) return;
@@ -874,6 +901,23 @@ export default function LiveFloorMonitor({
     const timeStr = `${String(now.getHours() % 12 || 12).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} ${now.getHours() >= 12 ? 'PM' : 'AM'}`;
 
     const targetId = completingAlloc.id || completingAlloc._id;
+
+    // Carry leftover gold forward to the next order in the craftsman's queue (reduces that order's issue)
+    if (vaultCarryForward && recon) {
+      const nextInfo = getNextQueuedGoldOrder(completingAlloc);
+      const leftover = Math.max(0, parseFloat((recon.expectedScrapGrams - scrapGramsNum).toFixed(3)));
+      const carry = nextInfo ? parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3)) : 0;
+      if (nextInfo && carry > 0.005) {
+        const nextOrder = nextInfo.order;
+        const newOffset = parseFloat(((parseFloat(nextOrder.goldOffsetGrams) || 0) + carry).toFixed(3));
+        onUpdateAllocation(nextOrder.id || nextOrder._id, {
+          ...nextOrder,
+          goldOffsetGrams: newOffset,
+          netGoldIssuedGrams: parseFloat(((parseFloat(nextOrder.goldIssuedGrams) || 0) - newOffset).toFixed(3))
+        });
+      }
+    }
+
     onUpdateAllocation(targetId, {
       ...completingAlloc,
       actualHours: actualHoursNum,
@@ -2176,6 +2220,40 @@ export default function LiveFloorMonitor({
                         </div>
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {completingAlloc.goldIssuedGrams && (() => {
+                const issued = parseFloat(completingAlloc.goldIssuedGrams) || 0;
+                const finish = parseFloat(vaultFinishGrams) || 0;
+                const scrap = parseFloat(vaultScrapGrams) || 0;
+                if (!(finish > 0)) return null;
+                const ceilingPct = getMetalScrapCeiling(completingAlloc.metalType);
+                const allowed = parseFloat((finish * (ceilingPct / 100)).toFixed(3));
+                const leftover = parseFloat(Math.max(0, issued - (finish + allowed) - scrap).toFixed(3));
+                const nextInfo = getNextQueuedGoldOrder(completingAlloc);
+                return (
+                  <div style={{ marginBottom: '14px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(251, 191, 36, 0.35)', fontSize: '11.5px', color: '#cbd5e1' }}>
+                    <div style={{ marginBottom: '4px' }}>
+                      🧮 Issued <strong>{issued}g</strong> − (Item <strong>{finish}g</strong> + {ceilingPct}% allowed <strong>{allowed}g</strong>) {scrap > 0 ? <>− Returned <strong>{scrap}g</strong></> : null} = Gold craftsman still holds: <strong style={{ color: '#fbbf24' }}>{leftover}g</strong>
+                    </div>
+                    {leftover > 0.005 && (nextInfo ? (() => {
+                      const carry = parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3));
+                      const nextIssued = parseFloat(nextInfo.order.goldIssuedGrams) || 0;
+                      const netIssue = parseFloat((nextInfo.needGrams - carry).toFixed(3));
+                      return (
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', marginTop: '6px' }}>
+                          <input type="checkbox" checked={vaultCarryForward} onChange={(e) => setVaultCarryForward(e.target.checked)} style={{ marginTop: '2px' }} />
+                          <span>
+                            Carry <strong style={{ color: '#fbbf24' }}>{carry}g</strong> to next order <strong>{nextInfo.order.workOrder}</strong> (needs {nextIssued}g) instead of returning to workshop.
+                            {vaultCarryForward && <> Workshop issues only <strong style={{ color: '#4ade80' }}>{netIssue}g</strong> for it.</>}
+                          </span>
+                        </label>
+                      );
+                    })() : (
+                      <div style={{ color: '#fda4af', marginTop: '4px' }}>⚠️ No next order in queue — return this <strong>{leftover}g</strong> to the workshop vault.</div>
+                    ))}
                   </div>
                 );
               })()}
