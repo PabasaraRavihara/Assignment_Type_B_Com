@@ -5,37 +5,32 @@
 
 // Comprehensive precious metals and alloy master catalogue
 export const STANDARD_METALS = [
-  { id: 'Gold 24K', label: '🟡 Gold 24K (Pure 999.9 Bullion • Ceiling 3.2%)', family: 'HighGold', ceiling: 3.2 },
+  { id: 'Gold 24K', label: '🟡 Gold 24K (Pure 999.9 Bullion • Ceiling 5.0%)', family: 'HighGold', ceiling: 5.0 },
   { id: 'Gold 22K', label: '🟡 Gold 22K (Standard 916 Sovereign • Ceiling 3.75%)', family: 'HighGold', ceiling: 3.75 },
-  { id: 'Gold 18K Yellow', label: '🟡 Gold 18K Yellow (750 Standard • Ceiling 3.0%)', family: 'CommercialGold', ceiling: 3.0 },
-  { id: 'Gold 18K White', label: '❄️ Gold 18K White (750 Nickel/Palladium • Ceiling 3.0%)', family: 'CommercialGold', ceiling: 3.0 },
-  { id: 'Gold 18K Rose', label: '🌸 Gold 18K Rose (750 Pink Copper • Ceiling 3.0%)', family: 'CommercialGold', ceiling: 3.0 },
-  { id: 'Gold 14K Yellow', label: '🟡 Gold 14K Yellow (585 Export Grade • Ceiling 2.8%)', family: 'ModernGold', ceiling: 2.8 },
-  { id: 'Gold 14K White', label: '❄️ Gold 14K White (585 Rhodium Finish • Ceiling 2.8%)', family: 'ModernGold', ceiling: 2.8 },
-  { id: 'Gold 14K Rose', label: '🌸 Gold 14K Rose (585 Modern Pink • Ceiling 2.8%)', family: 'ModernGold', ceiling: 2.8 },
-  { id: 'Gold 9K', label: '🟡 Gold 9K (375 British Standard • Ceiling 2.5%)', family: 'ModernGold', ceiling: 2.5 },
-  { id: 'Platinum 950', label: '💎 Platinum 950 (High-Purity 1768°C • Ceiling 1.8% • Grade A)', family: 'Platinum', ceiling: 1.8 },
-  { id: 'Platinum 900', label: '💎 Platinum 900 (10% Iridium Master • Ceiling 1.8% • Grade A)', family: 'Platinum', ceiling: 1.8 },
-  { id: 'Palladium 950', label: '💍 Palladium 950 (Hypoallergenic Luxury • Ceiling 1.8%)', family: 'Platinum', ceiling: 1.8 },
-  { id: 'Silver 925', label: '⚪ Silver 925 (Sterling Silver • Ceiling 5.5%)', family: 'Silver', ceiling: 5.5 },
-  { id: 'Silver 999', label: '⚪ Silver 999 (Fine Pure Silver • Ceiling 5.0%)', family: 'Silver', ceiling: 5.0 },
-  { id: 'Brass / Bronze', label: '🥉 Brass / Bronze (Master Model Prototype • Ceiling 6.0%)', family: 'BaseMetal', ceiling: 6.0 },
-  { id: 'Copper', label: '🥉 Copper (Forming Sheet / Blank • Ceiling 6.0%)', family: 'BaseMetal', ceiling: 6.0 }
+  { id: 'Gold 18K Yellow', label: '🟡 Gold 18K Yellow (750 Standard • Ceiling 5.0%)', family: 'CommercialGold', ceiling: 5.0 },
+  { id: 'Gold 18K White', label: '❄️ Gold 18K White (750 Nickel/Palladium • Ceiling 5.0%)', family: 'CommercialGold', ceiling: 5.0 },
+  { id: 'Gold 18K Rose', label: '🌸 Gold 18K Rose (750 Pink Copper • Ceiling 5.0%)', family: 'CommercialGold', ceiling: 5.0 },
+  { id: 'Gold 14K Yellow', label: '🟡 Gold 14K Yellow (585 Export Grade • Ceiling 5.0%)', family: 'ModernGold', ceiling: 5.0 },
+  { id: 'Gold 14K White', label: '❄️ Gold 14K White (585 Rhodium Finish • Ceiling 5.0%)', family: 'ModernGold', ceiling: 5.0 },
+  { id: 'Gold 14K Rose', label: '🌸 Gold 14K Rose (585 Modern Pink • Ceiling 5.0%)', family: 'ModernGold', ceiling: 5.0 },
+  { id: 'Gold 9K', label: '🟡 Gold 9K (375 British Standard • Ceiling 5.0%)', family: 'ModernGold', ceiling: 5.0 },
+  { id: 'Platinum 950', label: '💎 Platinum 950 (High-Purity 1768°C • Ceiling 5.0% • Grade A)', family: 'Platinum', ceiling: 5.0 },
+  { id: 'Platinum 900', label: '💎 Platinum 900 (10% Iridium Master • Ceiling 5.0% • Grade A)', family: 'Platinum', ceiling: 5.0 },
+  { id: 'Palladium 950', label: '💍 Palladium 950 (Hypoallergenic Luxury • Ceiling 5.0%)', family: 'Platinum', ceiling: 5.0 },
+  { id: 'Silver 925', label: '⚪ Silver 925 (Sterling Silver • Ceiling 10.0%)', family: 'Silver', ceiling: 10.0 },
+  { id: 'Silver 999', label: '⚪ Silver 999 (Fine Pure Silver • Ceiling 10.0%)', family: 'Silver', ceiling: 10.0 },
 ];
 
 export const getMetalScrapCeiling = (metal) => {
+  // Allowed wastage % (of finished item weight): Gold 22K = 3.75%, other Gold = 5%, Platinum/Palladium = 5%, Silver = 10%
   if (!metal) return 3.75;
   const found = STANDARD_METALS.find(m => m.id === metal || m.id.toLowerCase() === metal.toLowerCase());
   if (found) return found.ceiling;
   const lower = String(metal).toLowerCase();
-  if (lower.includes('platinum') || lower.includes('palladium')) return 1.8;
-  if (lower.includes('silver')) return 5.5;
-  if (lower.includes('24k')) return 3.2;
+  if (lower.includes('platinum') || lower.includes('palladium')) return 5;
+  if (lower.includes('silver')) return 10;
   if (lower.includes('22k')) return 3.75;
-  if (lower.includes('18k')) return 3.0;
-  if (lower.includes('14k')) return 2.8;
-  if (lower.includes('9k')) return 2.5;
-  if (lower.includes('brass') || lower.includes('bronze') || lower.includes('copper')) return 6.0;
+  if (lower.includes('gold') || /\b(24|18|14|9)k\b/.test(lower)) return 5;
   return 3.75;
 };
 
