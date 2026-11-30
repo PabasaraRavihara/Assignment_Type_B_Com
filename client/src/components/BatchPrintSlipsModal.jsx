@@ -151,7 +151,7 @@ export default function BatchPrintSlipsModal({
             height: 288mm !important;
             box-sizing: border-box !important;
             display: grid !important;
-            grid-template-columns: 1fr 1fr !important;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
             grid-template-rows: repeat(4, 1fr) !important;
             gap: 2.5mm !important;
             padding: 0 !important;
@@ -189,8 +189,10 @@ export default function BatchPrintSlipsModal({
             height: 286mm !important;
             box-sizing: border-box !important;
             display: grid !important;
-            grid-template-columns: 1fr 1fr !important;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
             grid-template-rows: 1fr 1fr !important;
+            width: 100% !important;
+            max-width: none !important;
             gap: 4mm !important;
             padding: 0 !important;
             margin: 0 auto !important;
@@ -215,6 +217,7 @@ export default function BatchPrintSlipsModal({
             justify-content: space-between !important;
             height: 139mm !important;
             overflow: hidden !important;
+            min-width: 0 !important;
             background: #ffffff !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
@@ -377,8 +380,13 @@ export default function BatchPrintSlipsModal({
                   marginBottom: '24px',
                   boxShadow: '0 6px 20px rgba(0, 0, 0, 0.5)',
                   display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
+                  gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
                   gridTemplateRows: layoutMode === '8_PER_PAGE' ? 'repeat(4, 1fr)' : '1fr 1fr',
+                  width: '100%',
+                  maxWidth: '794px',
+                  marginLeft: 'auto',
+                  marginRight: 'auto',
+                  boxSizing: 'border-box',
                   gap: layoutMode === '8_PER_PAGE' ? '8px' : '12px'
                 }}
               >
@@ -585,7 +593,10 @@ export default function BatchPrintSlipsModal({
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
-                        background: '#ffffff'
+                        background: '#ffffff',
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        boxSizing: 'border-box'
                       }}
                     >
                       {/* Scissor Cut Line Header */}
@@ -624,14 +635,14 @@ export default function BatchPrintSlipsModal({
                         </div>
                       </div>
 
-                      {/* Main Details + Photo + QR Code (Matched 120px Symmetrical Twins) */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px 120px', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
-                        <div>
+                      {/* Main Details + Photo + QR Code (Matched 92px Symmetrical Twins) */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 92px 92px', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+                        <div style={{ minWidth: 0 }}>
                           <div style={{ marginBottom: '4px' }}>
                             <div style={{ fontSize: '7.5px', color: '#64748b', textTransform: 'uppercase', fontWeight: 'bold' }}>
                               Craftsman:
                             </div>
-                            <div style={{ fontSize: '15px', fontWeight: '900', color: '#0f172a', lineHeight: '1.15' }}>
+                            <div style={{ fontSize: '14px', fontWeight: '900', color: '#0f172a', lineHeight: '1.15', overflowWrap: 'anywhere' }}>
                               {order.craftsmanName}
                             </div>
                             <div style={{ fontSize: '9.5px', color: '#0369a1', fontWeight: 'bold', marginTop: '1px' }}>
@@ -710,9 +721,9 @@ export default function BatchPrintSlipsModal({
                         {/* Visual Jewellery Photo to the Left of the QR Code (Matched to QR 120px Size) */}
                         <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                           <div style={{
-                            width: '120px',
-                            height: '120px',
-                            minWidth: '120px',
+                            width: '92px',
+                            height: '92px',
+                            minWidth: '92px',
                             borderRadius: '6px',
                             overflow: 'hidden',
                             border: '1.5px solid #d4af37',
@@ -740,7 +751,7 @@ export default function BatchPrintSlipsModal({
 
                         {/* Enlarged QR Code (120px) */}
                         <div style={{ textAlign: 'center' }}>
-                          <QRCodeView value={formatOrderQRDetails(order, selectedDate)} size={120} />
+                          <QRCodeView value={formatOrderQRDetails(order, selectedDate)} size={92} />
                           <div style={{ fontSize: '8px', fontWeight: 'bold', color: '#475569', marginTop: '2px', textTransform: 'uppercase' }}>
                             ⚡ Scan / Click Zoom
                           </div>
