@@ -276,9 +276,10 @@ const handleSubmit = async (e) => {
   // Safely resolve craftsman's active bench gold balance
   const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
   const craftsmanHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (finalCraftsmanId || '').toUpperCase());
-  const heldGrams = metalType && craftsmanHold?.byMetal?.[metalType] !== undefined
-    ? craftsmanHold.byMetal[metalType]
-    : (craftsmanHold?.totalGoldInHandGrams || 0);
+    // Only OLD unsettled gold can be offset (never gold of a job still running on the bench)
+  const heldGrams = parseFloat(((craftsmanHold?.unsettledOrders || [])
+    .filter(o => o.reason === 'Unreturned Scrap / Excess Gold' && (!metalType || o.metalType === metalType))
+    .reduce((s, o) => s + o.unsettledGrams, 0)).toFixed(3));
   const appliedOffsetGrams = useGoldOffset ? heldGrams : 0;
 
   const baseWorkOrder = workOrder || `WO-${channel.slice(0, 3)}-${Date.now().toString().slice(-4)}`;
@@ -2439,10 +2440,8 @@ const handlePrintBatchOf = (alloc) => {
               {(() => {
                 const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
                 const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
-                const totalHeldGrams = metalType && cHold?.byMetal?.[metalType] !== undefined
-                  ? cHold.byMetal[metalType]
-                  : (cHold?.totalGoldInHandGrams || 0);
-                const heldOrders = (cHold?.unsettledOrders || []).filter(o => !metalType || o.metalType === metalType);
+                               const heldOrders = (cHold?.unsettledOrders || []).filter(o => o.reason === 'Unreturned Scrap / Excess Gold' && (!metalType || o.metalType === metalType));
+                const totalHeldGrams = parseFloat(heldOrders.reduce((s, o) => s + o.unsettledGrams, 0).toFixed(3));
                 const issuedNum = isSuiteDispatch ? suiteTotalGold : (parseFloat(goldIssuedGrams) || 0);
                 const offsetGrams = useGoldOffset ? Math.min(issuedNum || totalHeldGrams, totalHeldGrams) : 0;
                 const netVaultIssue = Math.max(0, parseFloat((issuedNum - offsetGrams).toFixed(2)));
