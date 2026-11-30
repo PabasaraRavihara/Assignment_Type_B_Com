@@ -1379,11 +1379,11 @@ const handlePrintBatchOf = (alloc) => {
                       onChange={(e) => setDispatchDate(e.target.value)} 
                     />
                     <input 
-                      type="time" 
-                      style={{ width: '110px', fontWeight: 'bold', color: '#38bdf8' }}
-                      value={dispatchTime} 
-                      onChange={(e) => setDispatchTime(e.target.value)} 
-                    />
+  type="time" 
+  style={{ width: '150px', minWidth: '150px', fontWeight: 'bold', color: '#38bdf8' }}
+  value={dispatchTime} 
+  onChange={(e) => setDispatchTime(e.target.value)} 
+/>
                   </div>
                 </div>
 
@@ -1542,8 +1542,8 @@ const handlePrintBatchOf = (alloc) => {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
-                    Work Order #
-                  </label>
+  {isSuiteDispatch ? 'Batch Order # (item numbers auto-fill from this)' : 'Work Order #'}
+</label>
                   <input 
                     type="text" 
                     style={{ width: '100%' }}
