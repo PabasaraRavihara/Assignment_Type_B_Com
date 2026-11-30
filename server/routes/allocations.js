@@ -9,6 +9,7 @@ const TimeLog = require('../models/TimeLog');
 const { getAllocations, setAllocations, saveAllocationsToDisk } = require('../data/allocationsStore');
 const { ensureDbConnected } = require('../db');
 const { getUnifiedLeaves } = require('./leaves');
+const { checkClearance } = require('../utils/goldLedger');
 let { craftsmenList, designsMaster, timeLogsList } = require('../data/initialData');
 
 // Helper to sync from MongoDB Atlas if available
@@ -325,6 +326,19 @@ router.post('/', async (req, res) => {
     if (!design) {
       design = designsMaster[0] || { code: designCode, name: designCode, totalSMT: 60, metalType: 'Gold 22K' };
     }
+        // Pre-dispatch gold clearance lock
+    if (parseFloat(goldIssuedGrams) > 0) {
+      await syncFromAtlasIfConnected();
+      const clr = checkClearance(getAllocations(), {
+        craftsmanId: craftsman.id,
+        metalType: metalType || design.metalType || 'Gold 22K',
+        goldIssuedGrams,
+        goldOffsetGrams: req.body.goldOffsetGrams
+      });
+      if (!clr.ok && (process.env.GOLD_LOCK_MODE || 'warn') === 'block') {
+        return res.status(409).json({ error: clr.message, clearance: clr });
+      }
+    }
 
     let budgetedSMT = parseFloat(((design.totalSMT || 60) * qty).toFixed(1));
     let totalQty = qty;
@@ -454,6 +468,27 @@ router.post('/bulk', async (req, res) => {
     const allocationsList = getAllocations();
     const createdList = [];
     const dispatchedCraftsmanIds = new Set();
+        // Pre-dispatch gold clearance lock for bulk rows
+    if ((process.env.GOLD_LOCK_MODE || 'warn') === 'block') {
+      const blocked = [];
+      for (const it of allocations) {
+        if (!(parseFloat(it.goldIssuedGrams) > 0)) continue;
+        const clr = checkClearance(allocationsList, {
+          craftsmanId: it.craftsmanId,
+          metalType: it.metalType || 'Gold 22K',
+          goldIssuedGrams: it.goldIssuedGrams,
+          goldOffsetGrams: it.goldOffsetGrams
+        });
+        if (!clr.ok) blocked.push({ craftsmanId: it.craftsmanId, ...clr });
+      }
+      if (blocked.length) {
+        return res.status(409).json({
+          error: `Gold clearance required for ${blocked.length} bench(es): ` +
+            blocked.map(b => `${b.craftsmanId} (${b.remainingGrams ?? b.unsettledGrams}g)`).join(', '),
+          blocked
+        });
+      }
+    }
 
     const defaultNames = {
       EXTERNAL_SHOP: "External Retail Jeweller Order",
