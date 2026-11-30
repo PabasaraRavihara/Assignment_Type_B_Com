@@ -5,6 +5,7 @@ import CraftsmenView from './components/CraftsmenView';
 import LeavesView from './components/LeavesView';
 import DesignsView from './components/DesignsView';
 import AllocationsView from './components/AllocationsView';
+import BenchRadarView from './components/BenchRadarView';
 import TimeTrackerView from './components/TimeTrackerView';
 import ReportHubView from './components/ReportHubView';
 import AdminLoginView from './components/AdminLoginView';
@@ -1016,7 +1017,13 @@ export default function App() {
               onDeleteClientShop={handleDeleteClientShop}
             />
           )}
-
+          {activeTab === 'radar' && (
+            <BenchRadarView
+              allocations={allocations}
+              craftsmen={craftsmen}
+              onUpdateAllocation={handleUpdateAllocation}
+            />
+          )}
           {activeTab === 'tracker' && (
             <TimeTrackerView
               timeLogs={timeLogs}
