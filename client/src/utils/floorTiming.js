@@ -254,9 +254,16 @@ export const diffDaysBetween = (dateStart, dateEnd) => {
   return Math.round((msB - msA) / 86400000);
 };
 
+const getLocalNow = () => {
+  const d = new Date();
+  const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { dateStr, min: d.getHours() * 60 + d.getMinutes() };
+};
+
 export const computeCraftsmanSchedules = (allocations = []) => {
   const scheduleMap = new Map();
   if (!allocations || allocations.length === 0) return scheduleMap;
+  const nowInfo = getLocalNow();
 
   const byCraftsman = new Map();
   allocations.forEach(a => {
@@ -311,9 +318,18 @@ export const computeCraftsmanSchedules = (allocations = []) => {
         const actualEta = calculateDynamicETA(benchStartMin, actualSMT, order.skillTier || 'Grade B', benchStartDate);
         cursorDate = actualEta.targetDate || benchStartDate;
         cursorMin = actualEta.targetETAMinutes;
-      } else {
+            } else {
         cursorDate = etaData.targetDate || benchStartDate;
         cursorMin = etaData.targetETAMinutes;
+        // Overdue: planned finish time already passed, so the next order cannot start before NOW
+        if (compareDateAndMinute(cursorDate, cursorMin, nowInfo.dateStr, nowInfo.min) < 0) {
+          cursorDate = nowInfo.dateStr;
+          cursorMin = nowInfo.min;
+          if (cursorMin >= 20 * 60 + 30) {
+            cursorDate = addDaysToDateStr(cursorDate, 1);
+            cursorMin = 7 * 60;
+          }
+        }
       }
 
       let punctuality = 'ON_TRACK';
