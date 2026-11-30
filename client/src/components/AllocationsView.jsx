@@ -2135,7 +2135,7 @@ const handlePrintBatchOf = (alloc) => {
           <label style={lblStyle}>🏷️ Order Origin / Channel</label>
           <select
             style={fieldStyle}
-            value={item.channel || ''}
+            value={item.channel || channel}
             onChange={(e) => {
               const ch = e.target.value;
               let chName = '';
@@ -2146,7 +2146,6 @@ const handlePrintBatchOf = (alloc) => {
               setField({ channel: ch, channelName: chName });
             }}
           >
-            <option value="">↳ Same as top</option>
             <option value="EXTERNAL_SHOP">External Jeweller Shop (B2B Contract)</option>
             <option value="OWN_SHOWROOM">Ashadi Branch Showrooms (Internal)</option>
             <option value="FACTORY_STOCK">Central Factory Buffer Stock</option>
@@ -2230,10 +2229,9 @@ const handlePrintBatchOf = (alloc) => {
           <label style={lblStyle}>🥇 Precious Metal / Karat</label>
           <select
             style={{ ...fieldStyle, color: '#fef08a' }}
-            value={item.metalType || ''}
+            value={item.metalType || metalType}
             onChange={(e) => setField({ metalType: e.target.value })}
           >
-            <option value="">↳ Same as top</option>
             <optgroup label="🟡 High Karat Traditional Gold">
               <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 3.2%)</option>
               <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.5%)</option>
