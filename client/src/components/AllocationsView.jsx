@@ -109,7 +109,7 @@ export default function AllocationsView({
   const [dispatchTime, setDispatchTime] = useState('07:00');
   const [metalType, setMetalType] = useState('Gold 22K');
   const [craftingMethodDispatch, setCraftingMethodDispatch] = useState('HANDMADE');
-  const [customMetalsList, setCustomMetalsList] = useState(['Gold 14K Yellow', 'Gold 14K White', 'Gold 14K Rose', 'Gold 9K', 'Gold 24K', 'Platinum 900', 'Palladium 950', 'Silver 999', 'Brass / Bronze']);
+  const [customMetalsList, setCustomMetalsList] = useState(['Gold 14K Yellow', 'Gold 14K White', 'Gold 14K Rose', 'Gold 9K', 'Gold 24K', 'Platinum 900', 'Palladium 950', 'Silver 999']);
   const [isCustomMetalDispatch, setIsCustomMetalDispatch] = useState(false);
   const [customMetalInput, setCustomMetalInput] = useState('');
   const [isCustomMetalEdit, setIsCustomMetalEdit] = useState(false);
@@ -1627,32 +1627,28 @@ const handlePrintBatchOf = (alloc) => {
                       }}
                     >
                       <optgroup label="🟡 High Karat Traditional Gold">
-                        <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 3.2%)</option>
-                        <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.5%)</option>
+                        <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 5.0%)</option>
+                        <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.75%)</option>
                       </optgroup>
                       <optgroup label="✨ 18K Commercial Gold (Gem & Bridal)">
-                        <option value="Gold 18K Yellow">Gold 18K Yellow (750 Standard • Ceiling 3.0%)</option>
-                        <option value="Gold 18K White">Gold 18K White (750 Nickel/Palladium • Ceiling 3.0%)</option>
-                        <option value="Gold 18K Rose">Gold 18K Rose (750 Pink Copper • Ceiling 3.0%)</option>
+                        <option value="Gold 18K Yellow">Gold 18K Yellow (750 Standard • Ceiling 5.0%)</option>
+                        <option value="Gold 18K White">Gold 18K White (750 Nickel/Palladium • Ceiling 5.0%)</option>
+                        <option value="Gold 18K Rose">Gold 18K Rose (750 Pink Copper • Ceiling 5.0%)</option>
                       </optgroup>
                       <optgroup label="🌟 14K & 9K Gold (Export & Modern Jewellery)">
-                        <option value="Gold 14K Yellow">Gold 14K Yellow (585 Export • Ceiling 2.8%)</option>
-                        <option value="Gold 14K White">Gold 14K White (585 Rhodium • Ceiling 2.8%)</option>
-                        <option value="Gold 14K Rose">Gold 14K Rose (585 Pink • Ceiling 2.8%)</option>
-                        <option value="Gold 9K">Gold 9K (375 British Standard • Ceiling 2.5%)</option>
+                        <option value="Gold 14K Yellow">Gold 14K Yellow (585 Export • Ceiling 5.0%)</option>
+                        <option value="Gold 14K White">Gold 14K White (585 Rhodium • Ceiling 5.0%)</option>
+                        <option value="Gold 14K Rose">Gold 14K Rose (585 Pink • Ceiling 5.0%)</option>
+                        <option value="Gold 9K">Gold 9K (375 British Standard • Ceiling 5.0%)</option>
                       </optgroup>
                       <optgroup label="💎 Platinum & Palladium (High-End Master Grade)">
-                        <option value="Platinum 950">Platinum 950 (High-Purity 1768°C • Ceiling 1.8% • Grade A)</option>
-                        <option value="Platinum 900">Platinum 900 (10% Iridium • Ceiling 1.8% • Grade A)</option>
-                        <option value="Palladium 950">Palladium 950 (Hypoallergenic Luxury • Ceiling 1.8%)</option>
+                        <option value="Platinum 950">Platinum 950 (High-Purity 1768°C • Ceiling 5.0% • Grade A)</option>
+                        <option value="Platinum 900">Platinum 900 (10% Iridium • Ceiling 5.0% • Grade A)</option>
+                        <option value="Palladium 950">Palladium 950 (Hypoallergenic Luxury • Ceiling 5.0%)</option>
                       </optgroup>
                       <optgroup label="⚪ Silver Alloys">
-                        <option value="Silver 925">Silver 925 (Sterling Silver • Ceiling 5.5%)</option>
-                        <option value="Silver 999">Silver 999 (Fine Pure Silver • Ceiling 5.0%)</option>
-                      </optgroup>
-                      <optgroup label="🥉 Base & Prototype Metals">
-                        <option value="Brass / Bronze">Brass / Bronze (Master Model Prototype • Ceiling 6.0%)</option>
-                        <option value="Copper">Copper (Forming Sheet / Blank • Ceiling 6.0%)</option>
+                        <option value="Silver 925">Silver 925 (Sterling Silver • Ceiling 10.0%)</option>
+                        <option value="Silver 999">Silver 999 (Fine Pure Silver • Ceiling 10.0%)</option>
                       </optgroup>
                       {customMetalsList.filter(m => !STANDARD_METALS.some(sm => sm.id === m)).length > 0 && (
                         <optgroup label="⚙️ Custom Registered Metals">
@@ -2234,32 +2230,28 @@ const handlePrintBatchOf = (alloc) => {
             onChange={(e) => setField({ metalType: e.target.value })}
           >
             <optgroup label="🟡 High Karat Traditional Gold">
-              <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 3.2%)</option>
-              <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.5%)</option>
+              <option value="Gold 24K">Gold 24K (Pure 999.9 Bullion • Ceiling 5.0%)</option>
+              <option value="Gold 22K">Gold 22K (Standard 916 Sovereign • Ceiling 3.75%)</option>
             </optgroup>
             <optgroup label="✨ 18K Commercial Gold (Gem & Bridal)">
-              <option value="Gold 18K Yellow">Gold 18K Yellow (750 Standard • Ceiling 3.0%)</option>
-              <option value="Gold 18K White">Gold 18K White (750 Nickel/Palladium • Ceiling 3.0%)</option>
-              <option value="Gold 18K Rose">Gold 18K Rose (750 Pink Copper • Ceiling 3.0%)</option>
+              <option value="Gold 18K Yellow">Gold 18K Yellow (750 Standard • Ceiling 5.0%)</option>
+              <option value="Gold 18K White">Gold 18K White (750 Nickel/Palladium • Ceiling 5.0%)</option>
+              <option value="Gold 18K Rose">Gold 18K Rose (750 Pink Copper • Ceiling 5.0%)</option>
             </optgroup>
             <optgroup label="🌟 14K & 9K Gold (Export & Modern Jewellery)">
-              <option value="Gold 14K Yellow">Gold 14K Yellow (585 Export • Ceiling 2.8%)</option>
-              <option value="Gold 14K White">Gold 14K White (585 Rhodium • Ceiling 2.8%)</option>
-              <option value="Gold 14K Rose">Gold 14K Rose (585 Pink • Ceiling 2.8%)</option>
-              <option value="Gold 9K">Gold 9K (375 British Standard • Ceiling 2.5%)</option>
+              <option value="Gold 14K Yellow">Gold 14K Yellow (585 Export • Ceiling 5.0%)</option>
+              <option value="Gold 14K White">Gold 14K White (585 Rhodium • Ceiling 5.0%)</option>
+              <option value="Gold 14K Rose">Gold 14K Rose (585 Pink • Ceiling 5.0%)</option>
+              <option value="Gold 9K">Gold 9K (375 British Standard • Ceiling 5.0%)</option>
             </optgroup>
             <optgroup label="💎 Platinum & Palladium (High-End Master Grade)">
-              <option value="Platinum 950">Platinum 950 (High-Purity 1768°C • Ceiling 1.8% • Grade A)</option>
-              <option value="Platinum 900">Platinum 900 (10% Iridium • Ceiling 1.8% • Grade A)</option>
-              <option value="Palladium 950">Palladium 950 (Hypoallergenic Luxury • Ceiling 1.8%)</option>
+              <option value="Platinum 950">Platinum 950 (High-Purity 1768°C • Ceiling 5.0% • Grade A)</option>
+              <option value="Platinum 900">Platinum 900 (10% Iridium • Ceiling 5.0% • Grade A)</option>
+              <option value="Palladium 950">Palladium 950 (Hypoallergenic Luxury • Ceiling 5.0%)</option>
             </optgroup>
             <optgroup label="⚪ Silver Alloys">
-              <option value="Silver 925">Silver 925 (Sterling Silver • Ceiling 5.5%)</option>
-              <option value="Silver 999">Silver 999 (Fine Pure Silver • Ceiling 5.0%)</option>
-            </optgroup>
-            <optgroup label="🥉 Base & Prototype Metals">
-              <option value="Brass / Bronze">Brass / Bronze (Master Model Prototype • Ceiling 6.0%)</option>
-              <option value="Copper">Copper (Forming Sheet / Blank • Ceiling 6.0%)</option>
+              <option value="Silver 925">Silver 925 (Sterling Silver • Ceiling 10.0%)</option>
+              <option value="Silver 999">Silver 999 (Fine Pure Silver • Ceiling 10.0%)</option>
             </optgroup>
             {customMetalsList.filter(m => !STANDARD_METALS.some(sm => sm.id === m)).length > 0 && (
               <optgroup label="⚙️ Custom Registered Metals">
@@ -2818,10 +2810,6 @@ const handlePrintBatchOf = (alloc) => {
                       <optgroup label="⚪ Silver Alloys">
                         <option value="Silver 925">Silver 925 (Sterling)</option>
                         <option value="Silver 999">Silver 999 (Fine)</option>
-                      </optgroup>
-                      <optgroup label="🥉 Base & Prototypes">
-                        <option value="Brass / Bronze">Brass / Bronze</option>
-                        <option value="Copper">Copper</option>
                       </optgroup>
                       {customMetalsList.filter(m => !STANDARD_METALS.some(sm => sm.id === m)).length > 0 && (
                         <optgroup label="⚙️ Custom Registered Metals">
