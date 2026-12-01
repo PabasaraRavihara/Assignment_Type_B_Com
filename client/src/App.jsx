@@ -6,6 +6,7 @@ import LeavesView from './components/LeavesView';
 import DesignsView from './components/DesignsView';
 import AllocationsView from './components/AllocationsView';
 import BenchRadarView from './components/BenchRadarView';
+import BenchTimelineView from './components/BenchTimelineView';
 import GoldLedgerView from './components/GoldLedgerView';
 import TimeTrackerView from './components/TimeTrackerView';
 import ReportHubView from './components/ReportHubView';
@@ -96,6 +97,7 @@ export default function App() {
     } catch (e) {}
     return 'dashboard';
   });
+  const [timelineFocus, setTimelineFocus] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [craftsmen, setCraftsmen] = useState(() => {
     try {
@@ -967,6 +969,9 @@ export default function App() {
               onNavigateTab={(tab, opts) => {
                 const dateToSet = opts?.date || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ashadi_selected_date') : null);
                 if (dateToSet) setTargetFloorDate(dateToSet);
+                if (tab === 'benchtimeline') {
+                  setTimelineFocus({ filter: opts?.filter || 'all', craftsmanId: opts?.craftsmanId || null, nonce: Date.now() });
+                }
                 setActiveTab(tab);
               }}
             />
@@ -1022,6 +1027,14 @@ export default function App() {
             <GoldLedgerView
               allocations={allocations}
               craftsmen={craftsmen}
+            />
+          )}
+          {activeTab === 'benchtimeline' && (
+            <BenchTimelineView
+              allocations={allocations}
+              craftsmen={craftsmen}
+              onUpdateAllocation={handleUpdateAllocation}
+              focus={timelineFocus}
             />
           )}
           {activeTab === 'radar' && (
