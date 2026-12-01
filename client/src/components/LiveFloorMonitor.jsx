@@ -614,7 +614,11 @@ export default function LiveFloorMonitor({
       benchStartMin: startMinutes
     });
 
-    const progressPct = evalRes.progressPct || 0;
+    let progressPct = evalRes.progressPct || 0;
+    if (a.pausedForUrgent) {
+      const totalMin = Math.round((parseFloat(a.assumedHours) || 0) * 60) || budgetedSMT;
+      progressPct = totalMin > 0 ? Math.min(99, Math.round(((parseFloat(a.pausedWorkedMins) || 0) / totalMin) * 100)) : progressPct;
+    }
     const elapsedWorkingMins = evalRes.elapsedWorkingMins || 0;
     const remainingWorkMinutes = Math.max(0, etaData.requiredWorkMinutes - elapsedWorkingMins);
     const totalElapsedWallClock = Math.max(0, effectiveMinuteOfDay - startMinutes);
@@ -642,6 +646,9 @@ export default function LiveFloorMonitor({
       else if (cleanPause.includes('Dinner')) cleanPause = 'Paused (Dinner • 30m)';
       else if (cleanPause.includes('Tea')) cleanPause = 'Paused (Tea Break • 15m)';
       statusLabel = cleanPause.startsWith('Paused') ? `☕ ${cleanPause}` : cleanPause;
+      if (a.pausedForUrgent) {
+        statusLabel = `⏸ Paused for Urgent${a.pausedForWorkOrder ? ` (${a.pausedForWorkOrder})` : ''}`;
+      }
       statusColor = '#f59e0b';
       statusBg = 'rgba(245, 158, 11, 0.2)';
       statusBorder = 'rgba(245, 158, 11, 0.55)';
@@ -968,6 +975,26 @@ export default function LiveFloorMonitor({
     const isCurrentlyPaused = order.liveStatus === 'PAUSED' || (order.status && (order.status === 'Paused' || order.status.includes('Paused')));
     const newStatus = isCurrentlyPaused ? 'In Progress' : 'Paused';
     const targetId = order.id || order._id;
+
+    // Resume an order that was paused because an urgent order was inserted: continue with the REMAINING time
+    if (isCurrentlyPaused && order.pausedForUrgent) {
+      const isOpen = (o) => !(o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== ''));
+      const blocking = (allocations || []).find(o => o.isUrgent && isOpen(o) && (o.id || o._id) !== targetId
+        && String(o.craftsmanId || '').toUpperCase() === String(order.craftsmanId || '').toUpperCase());
+      if (blocking && !window.confirm(`Urgent order ${blocking.workOrder} is still in progress for ${order.craftsmanName}. Resume ${order.workOrder} anyway?`)) {
+        return;
+      }
+      const nowD = new Date();
+      onUpdateAllocation(targetId, {
+        ...order,
+        status: 'In Progress',
+        pausedForUrgent: false,
+        pausedAt: null,
+        resumeAtDate: getLocalDateStr(nowD),
+        resumeAtMin: nowD.getHours() * 60 + nowD.getMinutes()
+      });
+      return;
+    }
     onUpdateAllocation(targetId, {
       ...order,
       status: newStatus
@@ -1671,6 +1698,9 @@ export default function LiveFloorMonitor({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                           <span style={{ fontSize: '11px', color: '#d4af37', fontWeight: 'bold' }}>
                             {order.workOrder || order.id}
+                            {order.isUrgent && (
+                              <span style={{ marginLeft: '6px', fontSize: '9.5px', background: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.6)', padding: '1px 6px', borderRadius: '5px', fontWeight: 800 }}>🚨 URGENT</span>
+                            )}
                           </span>
                           <span style={{ fontSize: '11px', color: '#94a3b8' }}>
                             Qty: <strong style={{ color: '#f8fafc' }}>{order.qtyAllocated || 1} pcs</strong>
@@ -1950,7 +1980,7 @@ export default function LiveFloorMonitor({
                         onClick={() => handleTogglePause(order)}
                         className="btn-ghost-secondary"
                         style={{ fontSize: '11px', padding: '6px 8px' }}
-                        title={(order.liveStatus === 'PAUSED' || (order.status && order.status.includes('Paused'))) ? 'Resume Bench Work' : 'Pause Bench (Meeting/Break)'}
+                        title={order.pausedForUrgent ? 'Resume this order (continues with the remaining time)' : (order.liveStatus === 'PAUSED' || (order.status && order.status.includes('Paused'))) ? 'Resume Bench Work' : 'Pause Bench (Meeting/Break)'}
                       >
                         {(order.liveStatus === 'PAUSED' || (order.status && order.status.includes('Paused'))) ? <Play size={13} color="#4ade80" /> : <Pause size={13} color="#fbbf24" />}
                       </button>
