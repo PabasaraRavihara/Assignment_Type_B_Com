@@ -198,6 +198,14 @@ export default function Navbar({
             <Calendar size={14} />
             <span>Dispatch</span>
           </button>
+
+          <button 
+            className={`nav-pill-btn ${activeTab === 'goldledger' ? 'active' : ''}`}
+            onClick={() => setActiveTab('goldledger')}
+          >
+            <Coins size={14} />
+            <span>Gold Ledger</span>
+          </button>
           <button 
             className={`nav-pill-btn ${activeTab === 'radar' ? 'active' : ''}`}
             onClick={() => setActiveTab('radar')}
