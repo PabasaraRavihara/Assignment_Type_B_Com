@@ -6,6 +6,7 @@ import LeavesView from './components/LeavesView';
 import DesignsView from './components/DesignsView';
 import AllocationsView from './components/AllocationsView';
 import BenchRadarView from './components/BenchRadarView';
+import GoldLedgerView from './components/GoldLedgerView';
 import TimeTrackerView from './components/TimeTrackerView';
 import ReportHubView from './components/ReportHubView';
 import AdminLoginView from './components/AdminLoginView';
@@ -1015,6 +1016,12 @@ export default function App() {
               onAddClientShop={handleAddClientShop}
               onUpdateClientShop={handleUpdateClientShop}
               onDeleteClientShop={handleDeleteClientShop}
+            />
+          )}
+          {activeTab === 'goldledger' && (
+            <GoldLedgerView
+              allocations={allocations}
+              craftsmen={craftsmen}
             />
           )}
           {activeTab === 'radar' && (
