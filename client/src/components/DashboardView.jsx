@@ -7,6 +7,7 @@ import {
   MapPin, Phone, Coins, ChevronDown, ChevronUp
 } from 'lucide-react';
 import api from '../api';
+import { buildBenchSnapshot } from '../utils/benchTimeline';
 import { getDailyGoldRates, formatLKR } from '../utils/goldRates';
 import { 
   FACTORY_BREAKS, 
@@ -38,6 +39,11 @@ export default function DashboardView({
   onReloadData,
   onDateChange
 }) {
+  // Bench alert counts (Paused / Late / Urgent) - details live in the Bench Timeline tab
+  const benchAlerts = useMemo(
+    () => buildBenchSnapshot(allocations, craftsmen).totals,
+    [allocations, craftsmen]
+  );
   const [selectedDate, setSelectedDate] = useState(() => {
     try {
       const saved = sessionStorage.getItem('ashadi_selected_date');
@@ -2869,6 +2875,32 @@ export default function DashboardView({
             "#a78bfa"
           )}
         </div>
+      </div>
+
+      {/* BENCH ALERTS - click opens Bench Timeline with that filter */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
+        {[
+          { key: 'paused', label: 'Paused orders', value: benchAlerts.pausedOrders, icon: '⏸', color: '#fbbf24' },
+          { key: 'late', label: 'Late / going late', value: benchAlerts.lateOrders, icon: '⏰', color: '#f87171' },
+          { key: 'urgent', label: 'Urgent orders running', value: benchAlerts.urgentRunning, icon: '🚨', color: '#f87171' }
+        ].map(c => (
+          <div
+            key={c.key}
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigateTab && onNavigateTab('benchtimeline', { filter: c.key })}
+            onKeyDown={(e) => { if (e.key === 'Enter') onNavigateTab && onNavigateTab('benchtimeline', { filter: c.key }); }}
+            style={{
+              cursor: 'pointer', padding: '12px 16px', borderRadius: 10,
+              background: c.value > 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.03)',
+              border: `1px solid ${c.value > 0 ? c.color : 'rgba(255,255,255,0.12)'}`
+            }}
+          >
+            <div style={{ fontSize: 12, color: '#94a3b8' }}>{c.icon} {c.label}</div>
+            <div style={{ fontSize: 28, fontWeight: 700, color: c.value > 0 ? c.color : '#64748b' }}>{c.value}</div>
+            <div style={{ fontSize: 11, color: '#64748b' }}>Click to see the craftsmen →</div>
+          </div>
+        ))}
       </div>
 
       {/* 8. PRIMARY METRIC CARDS */}
