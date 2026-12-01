@@ -31,7 +31,7 @@ export const getMetalScrapCeiling = (metal) => {
   if (lower.includes('silver')) return 10;
   if (lower.includes('22k')) return 3.75;
   if (lower.includes('gold') || /\b(24|18|14|9)k\b/.test(lower)) return 5;
-  return 3.75;
+  return 5;
 };
 
 // Scheduled factory breaks in 12-hour shift (minutes from midnight)
