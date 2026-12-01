@@ -421,6 +421,7 @@ router.post('/', async (req, res) => {
       netGoldIssuedGrams: req.body.netGoldIssuedGrams !== undefined && req.body.netGoldIssuedGrams !== null
         ? parseFloat(req.body.netGoldIssuedGrams)
         : (goldIssuedGrams ? parseFloat(goldIssuedGrams) : null),
+      isUrgent: !!req.body.isUrgent,
       isSuite: !!req.body.isSuite,
       suiteName: req.body.suiteName || null,
       items: Array.isArray(req.body.items) ? req.body.items : []
