@@ -22,16 +22,14 @@ export const STANDARD_METALS = [
 ];
 
 export const getMetalScrapCeiling = (metal) => {
-  // Allowed wastage % (of finished item weight): Gold 22K = 3.75%, other Gold = 5%, Platinum/Palladium = 5%, Silver = 10%
-  if (!metal) return 3.75;
+  // Allowed wastage %: Gold 22K = 3.75%, other Gold = 5%, Silver = 10%, all other metals = 5%
+  if (!metal) return 3.75; // default metal is Gold 22K
   const found = STANDARD_METALS.find(m => m.id === metal || m.id.toLowerCase() === metal.toLowerCase());
   if (found) return found.ceiling;
   const lower = String(metal).toLowerCase();
-  if (lower.includes('platinum') || lower.includes('palladium')) return 5;
   if (lower.includes('silver')) return 10;
   if (lower.includes('22k')) return 3.75;
-  if (lower.includes('gold') || /\b(24|18|14|9)k\b/.test(lower)) return 5;
-  return 5;
+  return 5; // other gold (24K/18K/14K/9K), platinum, palladium and every other metal
 };
 
 // Scheduled factory breaks in 12-hour shift (minutes from midnight)
@@ -278,6 +276,19 @@ export const computeCraftsmanSchedules = (allocations = []) => {
       return (x.createdAt || '').localeCompare(y.createdAt || '');
     });
 
+    // URGENT orders (open or already finished) sit in front of the craftsman's unfinished normal orders,
+    // so an interrupted order stays behind the urgent job that interrupted it.
+    const isDoneOrder = (o) => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
+    const firstOpenNormal = sorted.find(o => !o.isUrgent && !isDoneOrder(o));
+    if (firstOpenNormal && sorted.some(o => o.isUrgent)) {
+      const pulled = sorted.filter(o => o.isUrgent && (o.date || '9999-12-31') >= (firstOpenNormal.date || '9999-12-31'));
+      if (pulled.length > 0) {
+        const rest = sorted.filter(o => !pulled.includes(o));
+        const at = rest.indexOf(firstOpenNormal);
+        sorted.splice(0, sorted.length, ...rest.slice(0, at), ...pulled, ...rest.slice(at));
+      }
+    }
+
     let cursorDate = null;
     let cursorMin = 420;
     let prevOrderUncompleted = false;
@@ -290,10 +301,16 @@ export const computeCraftsmanSchedules = (allocations = []) => {
       const orderGivenTimeStr = formatMinutesToTime(givenMin);
 
       const explicitAssumed = parseFloat(order.assumedHours);
-      const budgetedHours = (!isNaN(explicitAssumed) && explicitAssumed > 0)
+      let budgetedHours = (!isNaN(explicitAssumed) && explicitAssumed > 0)
         ? explicitAssumed
         : (order.budgetedSMT ? order.budgetedSMT / 60 : 4.0);
-      const budgetedSMT = Math.round(budgetedHours * 60);
+      let budgetedSMT = Math.round(budgetedHours * 60);
+      // Work already done before an urgent order interrupted this one: only the remaining time is scheduled
+      const workedBefore = !isDoneOrder(order) ? Math.max(0, parseFloat(order.pausedWorkedMins) || 0) : 0;
+      if (workedBefore > 0) {
+        budgetedSMT = Math.max(15, budgetedSMT - Math.round(workedBefore));
+        budgetedHours = budgetedSMT / 60;
+      }
 
       let benchStartDate = givenDate;
       let benchStartMin = givenMin;
@@ -301,6 +318,14 @@ export const computeCraftsmanSchedules = (allocations = []) => {
         if (compareDateAndMinute(givenDate, givenMin, cursorDate, cursorMin) < 0) {
           benchStartDate = cursorDate;
           benchStartMin = cursorMin;
+        }
+      }
+      // Resumed after an urgent interruption: the remaining work starts from the resume moment
+      if (order.resumeAtDate && order.resumeAtMin !== undefined && order.resumeAtMin !== null
+          && !isDoneOrder(order) && !String(order.status || '').includes('Paused')) {
+        if (compareDateAndMinute(benchStartDate, benchStartMin, order.resumeAtDate, order.resumeAtMin) < 0) {
+          benchStartDate = order.resumeAtDate;
+          benchStartMin = order.resumeAtMin;
         }
       }
       const benchStartTimeStr = formatMinutesToTime(benchStartMin);
@@ -385,6 +410,57 @@ export const computeCraftsmanSchedules = (allocations = []) => {
   });
 
   return scheduleMap;
+};
+
+/**
+ * Working minutes (breaks excluded) a scheduled order has been worked so far in its current session.
+ */
+export const getElapsedWorkMinutesNow = (meta) => {
+  if (!meta) return 0;
+  const nowInfo = getLocalNow();
+  let mins = 0;
+  const slices = meta.etaData?.dailyBreakdown;
+  if (slices && slices.length > 0) {
+    for (const sl of slices) {
+      if (!sl.dateStr) continue;
+      if (sl.dateStr < nowInfo.dateStr) {
+        mins += sl.workMinutes || 0;
+      } else if (sl.dateStr === nowInfo.dateStr) {
+        const limit = Math.min(sl.endMin, nowInfo.min);
+        for (let m = sl.startMin; m < limit; m++) {
+          if (!FACTORY_BREAKS.some(b => m >= b.start && m < b.end)) mins += 1;
+        }
+      }
+    }
+  } else if (meta.benchStartDate <= nowInfo.dateStr) {
+    for (let m = meta.benchStartMin; m < nowInfo.min; m++) {
+      if (!FACTORY_BREAKS.some(b => m >= b.start && m < b.end)) mins += 1;
+    }
+  }
+  const cap = meta.etaData?.requiredWorkMinutes;
+  return cap ? Math.min(mins, cap) : mins;
+};
+
+/**
+ * The order a craftsman is working on right now (first unfinished order that has already started).
+ * Returns { order, meta, sessionMins, totalWorkedMins } or null.
+ */
+export const getInProgressOrderForCraftsman = (allocations = [], craftsmanId) => {
+  if (!craftsmanId) return null;
+  const scheduleMap = computeCraftsmanSchedules(allocations);
+  const nowInfo = getLocalNow();
+  const cid = String(craftsmanId).toUpperCase();
+  const candidates = (allocations || [])
+    .filter(a => String(a.craftsmanId || '').toUpperCase() === cid)
+    .map(a => ({ order: a, meta: scheduleMap.get(a.id || a._id || a.workOrder) }))
+    .filter(x => x.meta && !x.meta.isCompleted && !x.meta.isQueued && !x.order.pausedForUrgent
+      && compareDateAndMinute(x.meta.benchStartDate, x.meta.benchStartMin, nowInfo.dateStr, nowInfo.min) <= 0)
+    .sort((a, b) => a.meta.queueIndex - b.meta.queueIndex);
+  if (candidates.length === 0) return null;
+  const { order, meta } = candidates[0];
+  const sessionMins = getElapsedWorkMinutesNow(meta);
+  const totalWorkedMins = Math.round((parseFloat(order.pausedWorkedMins) || 0) + sessionMins);
+  return { order, meta, sessionMins, totalWorkedMins };
 };
 
 /**
@@ -640,6 +716,70 @@ export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) =
     entry.unsettledOrders = entry.unsettledOrders.filter(u => u.unsettledGrams > 0.05);
   });
   return Array.from(holdingsMap.values()).sort((a, b) => b.totalGoldInHandGrams - a.totalGoldInHandGrams);
+};
+
+/**
+ * Day-by-day gold ledger for ONE craftsman.
+ * Each order = one row: what the workshop gave (needed gold minus gold carried in from the previous order),
+ * what was used in the finished item, the allowed wastage, what was returned, and the running balance
+ * (gold still in the craftsman's hands after that order).
+ */
+export const buildCraftsmanGoldLedger = (orders = []) => {
+  const r3 = (n) => Math.round(n * 1000) / 1000;
+  const isDone = (o) => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
+  const list = (orders || [])
+    .filter(o => (parseFloat(o.goldIssuedGrams) || 0) > 0)
+    .sort((a, b) =>
+      String(a.date || '').localeCompare(String(b.date || '')) ||
+      String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+      String(a.id || '').localeCompare(String(b.id || '')));
+
+  const bal = {};
+  return list.map(o => {
+    const metal = o.metalType || 'Gold 22K';
+    const pct = getMetalScrapCeiling(metal);
+    const issued = parseFloat(o.goldIssuedGrams) || 0;
+    const carriedIn = Math.min(issued, Math.max(0, parseFloat(o.goldOffsetGrams) || 0));
+    const taken = r3(issued - carriedIn);
+    const done = isDone(o);
+    const finish = parseFloat(o.finishedItemGrams) || 0;
+    const scrap = parseFloat(o.scrapReturnedGrams) || 0;
+    const legacyReturned = parseFloat(o.goldReturnedGrams) || 0;
+
+    let used = 0, allowed = 0, returned = 0;
+    if (done) {
+      if (finish > 0) {
+        used = finish;
+        allowed = r3(finish * (pct / 100));
+        returned = scrap;
+      } else {
+        used = legacyReturned;
+        allowed = r3(issued * (pct / 100));
+      }
+    } else {
+      returned = legacyReturned;
+    }
+    const delta = r3(taken - used - allowed - returned);
+    bal[metal] = r3((bal[metal] || 0) + delta);
+    const totalBalance = r3(Object.values(bal).reduce((s, v) => s + v, 0));
+    return {
+      id: o.id || o._id,
+      workOrder: o.workOrder || o.id,
+      date: o.date,
+      metal,
+      issued,
+      carriedIn,
+      taken,
+      used,
+      allowed,
+      returned,
+      done,
+      isUrgent: !!o.isUrgent,
+      delta,
+      metalBalance: bal[metal],
+      totalBalance
+    };
+  });
 };
 
 export const getScheduledAllocationsForDate = (allocations = [], targetDateStr, todayIsoStr = null) => {
