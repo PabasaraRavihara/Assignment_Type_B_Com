@@ -871,7 +871,18 @@ export default function LiveFloorMonitor({
     const actualHoursNum = parseFloat(vaultActualHours);
     const completedQtyNum = parseInt(vaultCompletedQty, 10) || completingAlloc.qtyAllocated || 1;
     const finishGramsNum = vaultFinishGrams ? parseFloat(vaultFinishGrams) : null;
-    const scrapGramsNum = vaultScrapGrams ? parseFloat(vaultScrapGrams) : 0;
+    // Gold to return is calculated automatically: Issued - (Item weight + allowed wastage %)
+    let scrapGramsNum = 0;
+    let carryGramsNum = 0;
+    let carryNextInfo = null;
+    if (completingAlloc.goldIssuedGrams && finishGramsNum) {
+      const issuedNum = parseFloat(completingAlloc.goldIssuedGrams) || 0;
+      const pct = getMetalScrapCeiling(completingAlloc.metalType);
+      const leftoverNum = Math.max(0, parseFloat((issuedNum - finishGramsNum - finishGramsNum * (pct / 100)).toFixed(3)));
+      carryNextInfo = vaultCarryForward ? getNextQueuedGoldOrder(completingAlloc) : null;
+      carryGramsNum = carryNextInfo ? parseFloat(Math.min(leftoverNum, carryNextInfo.needGrams).toFixed(3)) : 0;
+      scrapGramsNum = parseFloat((leftoverNum - carryGramsNum).toFixed(3));
+    }
 
     let recon = null;
     let returnedGramsNum = null;
@@ -903,19 +914,14 @@ export default function LiveFloorMonitor({
     const targetId = completingAlloc.id || completingAlloc._id;
 
     // Carry leftover gold forward to the next order in the craftsman's queue (reduces that order's issue)
-    if (vaultCarryForward && recon) {
-      const nextInfo = getNextQueuedGoldOrder(completingAlloc);
-      const leftover = Math.max(0, parseFloat((recon.expectedScrapGrams - scrapGramsNum).toFixed(3)));
-      const carry = nextInfo ? parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3)) : 0;
-      if (nextInfo && carry > 0.005) {
-        const nextOrder = nextInfo.order;
-        const newOffset = parseFloat(((parseFloat(nextOrder.goldOffsetGrams) || 0) + carry).toFixed(3));
-        onUpdateAllocation(nextOrder.id || nextOrder._id, {
-          ...nextOrder,
-          goldOffsetGrams: newOffset,
-          netGoldIssuedGrams: parseFloat(((parseFloat(nextOrder.goldIssuedGrams) || 0) - newOffset).toFixed(3))
-        });
-      }
+    if (carryNextInfo && carryGramsNum > 0.005) {
+      const nextOrder = carryNextInfo.order;
+      const newOffset = parseFloat(((parseFloat(nextOrder.goldOffsetGrams) || 0) + carryGramsNum).toFixed(3));
+      onUpdateAllocation(nextOrder.id || nextOrder._id, {
+        ...nextOrder,
+        goldOffsetGrams: newOffset,
+        netGoldIssuedGrams: parseFloat(((parseFloat(nextOrder.goldIssuedGrams) || 0) - newOffset).toFixed(3))
+      });
     }
 
     onUpdateAllocation(targetId, {
@@ -2130,20 +2136,15 @@ export default function LiveFloorMonitor({
               {completingAlloc.goldIssuedGrams && (() => {
                 const issued = parseFloat(completingAlloc.goldIssuedGrams) || 0;
                 const finish = parseFloat(vaultFinishGrams) || 0;
-                const scrap = parseFloat(vaultScrapGrams) || 0;
-                const ceilingPct = getMetalScrapCeiling(completingAlloc.metalType); // 3.75% for 22K
-                
-                // Allowed loss calculated on Finished Item Weight
+                const ceilingPct = getMetalScrapCeiling(completingAlloc.metalType);
+                // Allowed loss is calculated on the finished item weight
                 const allowedWastage = parseFloat((finish * (ceilingPct / 100)).toFixed(3));
-                // Expected scrap dust to return: Issued - (Finish + Allowed Wastage)
-                const expectedScrap = parseFloat(Math.max(0, issued - (finish + allowedWastage)).toFixed(3));
-                // Total accounted
-                const totalAccounted = parseFloat((finish + scrap).toFixed(3));
-                // Actual loss
-                const actualLoss = parseFloat(Math.max(0, issued - totalAccounted).toFixed(3));
-                const actualLossPct = issued > 0 ? parseFloat(((actualLoss / issued) * 100).toFixed(2)) : 0;
-                // Variance against expected scrap
-                const scrapVariance = parseFloat((scrap - expectedScrap).toFixed(3));
+                const rawBalance = parseFloat((issued - finish - allowedWastage).toFixed(3));
+                // Gold the craftsman still holds = Issued - (Item + Allowed wastage)
+                const leftover = Math.max(0, rawBalance);
+                const nextInfo = leftover > 0.005 ? getNextQueuedGoldOrder(completingAlloc) : null;
+                const carry = (vaultCarryForward && nextInfo) ? parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3)) : 0;
+                const returnToVault = parseFloat((leftover - carry).toFixed(3));
 
                 return (
                   <div style={{ marginBottom: '16px', background: 'rgba(15, 23, 42, 0.85)', padding: '14px', borderRadius: '10px', border: '1.5px solid rgba(212, 175, 55, 0.4)' }}>
@@ -2157,12 +2158,12 @@ export default function LiveFloorMonitor({
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                      {/* Input 1: Finished Item Weight */}
+                      {/* Input: Finished Item Weight */}
                       <div>
                         <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: '#38bdf8', marginBottom: '4px' }}>
-                          💍 1. Finished Item Weight (g) *
+                          💍 Finished Item Weight (g) *
                         </label>
-                        <input 
+                        <input
                           type="number"
                           step="0.001"
                           placeholder="e.g. 16.250"
@@ -2175,84 +2176,38 @@ export default function LiveFloorMonitor({
                         </div>
                       </div>
 
-                      {/* Input 2: Actual Scrap Dust Returned */}
+                      {/* Auto-calculated: Gold to return to workshop */}
                       <div>
                         <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: '#fbbf24', marginBottom: '4px' }}>
-                          ⚖️ 2. Scrap / Dust Returned (g)
+                          ⚖️ Return Gold to Workshop (g)
                         </label>
-                        <input 
-                          type="number"
-                          step="0.001"
-                          placeholder={expectedScrap > 0 ? `Target ~${expectedScrap}g` : 'e.g. 6.140'}
-                          value={vaultScrapGrams}
-                          onChange={(e) => setVaultScrapGrams(e.target.value)}
-                          style={{ width: '100%', fontSize: '14px', fontWeight: '800', color: '#fbbf24', background: 'rgba(10, 15, 29, 0.8)', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '6px', padding: '6px 8px' }}
-                        />
+                        <div style={{ width: '100%', boxSizing: 'border-box', fontSize: '14px', fontWeight: '800', color: finish > 0 ? '#fbbf24' : '#64748b', background: 'rgba(251, 191, 36, 0.08)', border: '1px dashed rgba(251, 191, 36, 0.5)', borderRadius: '6px', padding: '6px 8px', minHeight: '33px' }}>
+                          {finish > 0 ? `${returnToVault}g` : 'Auto-calculated'}
+                        </div>
                         <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px' }}>
-                          Expected Scrap to Return: <strong style={{ color: '#fbbf24' }}>{expectedScrap}g</strong>
+                          Issued − (Item + Allowed Loss)
                         </div>
                       </div>
                     </div>
 
-                    {/* Live Reconciliation Visual Card */}
                     {finish > 0 && (
-                      <div style={{
-                        padding: '8px 12px',
-                        borderRadius: '6px',
-                        background: actualLossPct <= ceilingPct ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.18)',
-                        border: actualLossPct <= ceilingPct ? '1px solid rgba(16, 185, 129, 0.4)' : '1.5px solid #ef4444',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: '11px',
-                        flexWrap: 'wrap',
-                        gap: '6px'
-                      }}>
-                        <div>
-                          <span style={{ color: '#cbd5e1' }}>Total Accounted: </span>
-                          <strong style={{ color: '#fff' }}>{totalAccounted}g</strong>
-                          <span style={{ color: '#94a3b8', marginLeft: '6px' }}>({actualLoss}g / {actualLossPct}% net loss)</span>
-                        </div>
-                        <div style={{ fontWeight: '800', color: actualLossPct <= ceilingPct ? '#34d399' : '#f87171' }}>
-                          {scrapVariance === 0 ? '✅ 100% Balanced' :
-                            scrapVariance > 0 ? `✨ Extra Yield (+${scrapVariance}g scrap)` :
-                            `⚠️ Scrap Shortage (${scrapVariance}g)`}
-                        </div>
+                      <div style={{ padding: '8px 12px', borderRadius: '6px', background: rawBalance >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.18)', border: rawBalance >= 0 ? '1px solid rgba(16, 185, 129, 0.4)' : '1.5px solid #ef4444', fontSize: '11.5px', color: '#cbd5e1' }}>
+                        🧮 <strong>{issued}g</strong> − (<strong>{finish}g</strong> + <strong>{allowedWastage}g</strong>) = <strong style={{ color: rawBalance >= 0 ? '#fbbf24' : '#f87171' }}>{rawBalance}g</strong>
+                        {rawBalance < 0 && <div style={{ color: '#fca5a5', marginTop: '4px' }}>⚠️ Item weight + allowed loss is more than the gold issued. Please re-check the weight.</div>}
+                        {rawBalance >= 0 && carry > 0 && <div style={{ marginTop: '4px', color: '#6ee7b7' }}>➡️ {carry}g carried to next order, so only {returnToVault}g goes back to the workshop.</div>}
                       </div>
                     )}
-                  </div>
-                );
-              })()}
 
-              {completingAlloc.goldIssuedGrams && (() => {
-                const issued = parseFloat(completingAlloc.goldIssuedGrams) || 0;
-                const finish = parseFloat(vaultFinishGrams) || 0;
-                const scrap = parseFloat(vaultScrapGrams) || 0;
-                if (!(finish > 0)) return null;
-                const ceilingPct = getMetalScrapCeiling(completingAlloc.metalType);
-                const allowed = parseFloat((finish * (ceilingPct / 100)).toFixed(3));
-                const leftover = parseFloat(Math.max(0, issued - (finish + allowed) - scrap).toFixed(3));
-                const nextInfo = getNextQueuedGoldOrder(completingAlloc);
-                return (
-                  <div style={{ marginBottom: '14px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.85)', border: '1px solid rgba(251, 191, 36, 0.35)', fontSize: '11.5px', color: '#cbd5e1' }}>
-                    <div style={{ marginBottom: '4px' }}>
-                      🧮 Issued <strong>{issued}g</strong> − (Item <strong>{finish}g</strong> + {ceilingPct}% allowed <strong>{allowed}g</strong>) {scrap > 0 ? <>− Returned <strong>{scrap}g</strong></> : null} = Gold craftsman still holds: <strong style={{ color: '#fbbf24' }}>{leftover}g</strong>
-                    </div>
-                    {leftover > 0.005 && (nextInfo ? (() => {
-                      const carry = parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3));
-                      const nextIssued = parseFloat(nextInfo.order.goldIssuedGrams) || 0;
-                      const netIssue = parseFloat((nextInfo.needGrams - carry).toFixed(3));
-                      return (
-                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', marginTop: '6px' }}>
-                          <input type="checkbox" checked={vaultCarryForward} onChange={(e) => setVaultCarryForward(e.target.checked)} style={{ marginTop: '2px' }} />
-                          <span>
-                            Carry <strong style={{ color: '#fbbf24' }}>{carry}g</strong> to next order <strong>{nextInfo.order.workOrder}</strong> (needs {nextIssued}g) instead of returning to workshop.
-                            {vaultCarryForward && <> Workshop issues only <strong style={{ color: '#4ade80' }}>{netIssue}g</strong> for it.</>}
-                          </span>
-                        </label>
-                      );
-                    })() : (
-                      <div style={{ color: '#fda4af', marginTop: '4px' }}>⚠️ No next order in queue — return this <strong>{leftover}g</strong> to the workshop vault.</div>
+                    {finish > 0 && leftover > 0.005 && (nextInfo ? (
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', marginTop: '10px', fontSize: '11.5px', color: '#cbd5e1' }}>
+                        <input type="checkbox" checked={vaultCarryForward} onChange={(e) => setVaultCarryForward(e.target.checked)} style={{ marginTop: '2px' }} />
+                        <span>
+                          Add this gold to the next order <strong>{nextInfo.order.workOrder}</strong> (needs {parseFloat(nextInfo.order.goldIssuedGrams) || 0}g) instead of returning it.
+                          {vaultCarryForward && <> Workshop issues only <strong style={{ color: '#4ade80' }}>{parseFloat((nextInfo.needGrams - carry).toFixed(3))}g</strong> for it.</>}
+                        </span>
+                      </label>
+                    ) : (
+                      <div style={{ color: '#94a3b8', marginTop: '8px', fontSize: '11px' }}>No next order in this craftsman's queue, so return the gold to the workshop.</div>
                     ))}
                   </div>
                 );
