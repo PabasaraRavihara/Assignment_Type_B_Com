@@ -5,11 +5,12 @@ const r3 = n => Math.round(n * 1000) / 1000;
 const metalCeiling = (metal) => {
   // Gold 22K = 3.75%, other Gold = 5%, Silver = 10%
   const m = String(metal || '').toLowerCase();
+    if (!m) return 3.75;
   if (m.includes('platinum') || m.includes('palladium')) return 5;
   if (m.includes('silver')) return 10;
   if (m.includes('22k')) return 3.75;
   if (m.includes('gold') || /\b(24|18|14|9)k\b/.test(m)) return 5;
-  return 3.75;
+  return 5;
 };
 
 const isDone = o => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
