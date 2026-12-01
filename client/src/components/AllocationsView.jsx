@@ -33,7 +33,8 @@ import {
   calculateDynamicETA, 
   timeStringToMinutes,
   evaluateDueDateSLA,
-  computeCraftsmanGoldHoldings
+  computeCraftsmanGoldHoldings,
+  getInProgressOrderForCraftsman
 } from '../utils/floorTiming';
 import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 import { getDesignDisplayImage, getLuxuryJewellerySvg } from '../utils/designImages';
@@ -118,6 +119,7 @@ export default function AllocationsView({
   const [dispatchGoldReturned, setDispatchGoldReturned] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [useGoldOffset, setUseGoldOffset] = useState(false);
+  const [isUrgent, setIsUrgent] = useState(false);
 
   // Multi-Item / Multi-Order Dispatch State (each item has its own craftingMethod, goldIssuedGrams & dueDate)
   const [isSuiteDispatch, setIsSuiteDispatch] = useState(false);
@@ -288,7 +290,37 @@ const handleSubmit = async (e) => {
     channel === 'OWN_SHOWROOM' ? 'Ashadi Branch Showroom' :
     channel === 'FACTORY_STOCK' ? 'Central Factory Stock' : 'Owner VIP Special'
   );
-  const resolvedDate = dispatchDate || new Date().toISOString().split('T')[0];
+  // URGENT orders always start right now (today, current time) at the front of the craftsman's queue
+  const nowForUrgent = new Date();
+  const localTodayStr = `${nowForUrgent.getFullYear()}-${String(nowForUrgent.getMonth() + 1).padStart(2, '0')}-${String(nowForUrgent.getDate()).padStart(2, '0')}`;
+  const nowHHMM = `${String(nowForUrgent.getHours()).padStart(2, '0')}:${String(nowForUrgent.getMinutes()).padStart(2, '0')}`;
+  const resolvedDate = isUrgent ? localTodayStr : (dispatchDate || new Date().toISOString().split('T')[0]);
+  const effDispatchTime = isUrgent ? nowHHMM : dispatchTime;
+
+  // Pause the order the craftsman is working on right now (remembering the time already worked)
+  const pauseCurrentForUrgent = async () => {
+    if (!isUrgent || !onUpdateAllocation) return true;
+    const cur = getInProgressOrderForCraftsman(allocations, finalCraftsmanId);
+    if (!cur) return true;
+    const o = cur.order;
+    const ok = window.confirm(
+      `🚨 URGENT ORDER\n\n${o.craftsmanName || finalCraftsmanId} is working on ${o.workOrder} right now.\n` +
+      `That order will be PAUSED (${Math.round(cur.totalWorkedMins)} min already worked) and ${baseWorkOrder} will start immediately.\n` +
+      `Use the Resume button on ${o.workOrder} later to continue it.\n\nContinue?`
+    );
+    if (!ok) return false;
+    await onUpdateAllocation(o.id || o._id, {
+      ...o,
+      status: 'Paused (Urgent)',
+      pausedForUrgent: true,
+      pausedWorkedMins: cur.totalWorkedMins,
+      pausedAt: new Date().toISOString(),
+      pausedForWorkOrder: baseWorkOrder,
+      resumeAtDate: null,
+      resumeAtMin: null
+    });
+    return true;
+  };
 
   const existingNos = new Set((allocations || []).map(a => (a.workOrder || '').toUpperCase()));
 
@@ -330,12 +362,14 @@ const handleSubmit = async (e) => {
 
     // Chain items: each item starts when the previous item's ETA ends
     const skillTierForEta = selectedCraftsman?.skillTier || 'Grade B';
-    let chainStartMin = timeStringToMinutes(dispatchTime || '08:30', 510);
+    let chainStartMin = timeStringToMinutes(effDispatchTime || '08:30', 510);
     let chainDate = resolvedDate;
     const toHHMM = (mins) => {
       const m = ((Math.round(mins) % 1440) + 1440) % 1440;
       return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     };
+
+    if (!(await pauseCurrentForUrgent())) return;
 
     // Send ONE item at a time and wait, so each order gets its own unique AL- id on the server
     for (const it of sortedItems) {
@@ -395,7 +429,8 @@ const handleSubmit = async (e) => {
         metalType: itemMetal,
         craftingMethod: it.craftingMethod || 'HANDMADE',
         qtyAllocated: itemQty,
-        budgetedSMT: itemSMT
+        budgetedSMT: itemSMT,
+        isUrgent
       });
 
       // Next item starts at this item's ETA
@@ -410,7 +445,7 @@ const handleSubmit = async (e) => {
 
     const payload = {
       craftsmanId: finalCraftsmanId,
-      dispatchTime: dispatchTime || '08:30',
+      dispatchTime: effDispatchTime || '08:30',
       dueDate: dueDate || null,
       assumedHours: assumed,
       actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
@@ -429,9 +464,11 @@ const handleSubmit = async (e) => {
       metalType: metalType || 'Gold 22K',
       craftingMethod: craftingMethodDispatch || 'HANDMADE',
       qtyAllocated: finalQty,
-      budgetedSMT
+      budgetedSMT,
+      isUrgent
     };
 
+    if (!(await pauseCurrentForUrgent())) return;
     await onAddAllocation(payload);
   }
 
@@ -442,6 +479,7 @@ const handleSubmit = async (e) => {
   setDispatchGoldReturned('');
   setDueDate('');
   setUseGoldOffset(false);
+  setIsUrgent(false);
   setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '', orderNo: '' })));
 };
   // Batch key: saved parentBatchOrder, else the order number without its trailing "-01/-02" part
@@ -1387,6 +1425,27 @@ const handlePrintBatchOf = (alloc) => {
 />
                   </div>
                 </div>
+
+                {(() => {
+                  const urgentCraftsmanId = craftsmanId || (craftsmen && craftsmen[0] ? craftsmen[0].id : 'C001');
+                  const curForUrgent = isUrgent ? getInProgressOrderForCraftsman(allocations, urgentCraftsmanId) : null;
+                  return (
+                    <div style={{ gridColumn: '1 / -1', padding: '10px 12px', borderRadius: '8px', background: isUrgent ? 'rgba(239, 68, 68, 0.12)' : 'rgba(148, 163, 184, 0.06)', border: isUrgent ? '1.5px solid rgba(239, 68, 68, 0.6)' : '1px dashed rgba(148, 163, 184, 0.3)' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', color: isUrgent ? '#fca5a5' : '#cbd5e1' }}>
+                        <input type="checkbox" checked={isUrgent} onChange={(e) => setIsUrgent(e.target.checked)} />
+                        🚨 Urgent order (start now, front of the queue)
+                      </label>
+                      {isUrgent && (
+                        <div style={{ marginTop: '6px', fontSize: '11.5px', color: '#fecaca', lineHeight: 1.5 }}>
+                          This order starts <strong>right now</strong> and goes to the front of this craftsman's queue.{' '}
+                          {curForUrgent
+                            ? <>Current order <strong>{curForUrgent.order.workOrder}</strong> will be <strong>paused</strong> ({Math.round(curForUrgent.totalWorkedMins)} min already worked) and can be resumed later with the remaining time.</>
+                            : <>No order is running on this bench right now, so nothing needs to be paused.</>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
