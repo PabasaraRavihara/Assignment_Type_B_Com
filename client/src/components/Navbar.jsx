@@ -207,6 +207,13 @@ export default function Navbar({
             <span>Gold Ledger</span>
           </button>
           <button 
+            className={`nav-pill-btn ${activeTab === 'benchtimeline' ? 'active' : ''}`}
+            onClick={() => setActiveTab('benchtimeline')}
+          >
+            <Calendar size={14} />
+            <span>Bench Timeline</span>
+          </button>
+          <button 
             className={`nav-pill-btn ${activeTab === 'radar' ? 'active' : ''}`}
             onClick={() => setActiveTab('radar')}
           >
