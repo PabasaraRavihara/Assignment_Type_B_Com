@@ -107,6 +107,14 @@ export default function AllocationsView({
   const [workOrder, setWorkOrder] = useState('');
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [monthFilter, setMonthFilter] = useState('ALL');
+
+  // Month pills are built from the months that really have data
+  const monthOptions = (() => {
+    const keys = new Set();
+    (allocations || []).forEach(x => { if (x && x.date && /^\d{4}-\d{2}/.test(x.date)) keys.add(x.date.slice(0, 7)); });
+    const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    return [...keys].sort().reverse().map(k => ({ id: k, label: `${names[parseInt(k.slice(5, 7), 10) - 1]} ${k.slice(0, 4)}` }));
+  })();
   const [metalFilter, setMetalFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState('LIVE_MONITOR');
   const [dispatchTime, setDispatchTime] = useState('07:00');
@@ -1012,8 +1020,7 @@ const handlePrintBatchOf = (alloc) => {
           <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 'bold', textTransform: 'uppercase' }}>Month:</span>
           {[
             { id: 'ALL', label: 'All Orders' },
-            { id: '2026-11', label: 'November 2026' },
-            { id: '2026-10', label: 'October 2026' }
+            ...monthOptions
           ].map(m => (
             <button
               key={m.id}
@@ -1106,7 +1113,7 @@ const handlePrintBatchOf = (alloc) => {
       </div>
 
       <div style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '12px' }}>
-        Showing <strong>{filteredAllocations.length}</strong> orders • {monthFilter === '2026-10' ? 'Displaying October 2026' : monthFilter === '2026-11' ? 'Displaying November 2026' : 'Displaying All Months'}
+        Showing <strong>{filteredAllocations.length}</strong> orders • {monthFilter === 'ALL' ? 'Displaying All Months' : `Displaying ${(monthOptions.find(m => m.id === monthFilter) || { label: monthFilter }).label}`}
       </div>
 
       {/* Allocations Table */}
