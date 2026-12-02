@@ -441,12 +441,8 @@ export default function App() {
     };
   }, [authToken]);
 
-  // Security Guard: Prevent Workshop Supervisor from viewing Owner Financial Reports
-  useEffect(() => {
-    if (adminUser?.role === 'SUPERVISOR' && activeTab === 'monthlyReport') {
-      setActiveTab('dashboard');
-    }
-  }, [adminUser, activeTab]);
+  // Workshop Supervisors can open the Report tab (Daily + Gold Issue reports).
+  // The owner-only Monthly Executive Audit is hidden inside ReportHubView and blocked on the server (403).
 
   // Real-time Piecework Sync: Refresh timelogs whenever switching to the Piecework / Time Tracker tab
   useEffect(() => {
@@ -1105,6 +1101,7 @@ export default function App() {
               leaves={leaves}
               selectedDate={today}
               adminUser={adminUser}
+              goldTransactions={goldTransactions}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />
           )}
