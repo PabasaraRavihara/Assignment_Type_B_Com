@@ -19,7 +19,7 @@ import {
   Layers
 } from 'lucide-react';
 import { formatMinutesToTime, timeStringToMinutes, calculateDynamicETA, getMetalScrapCeiling, calculateGoldWastageReconciliation } from '../utils/floorTiming';
-import { getDailyGoldRates, formatLKR } from '../utils/goldRates';
+import { useGoldRates, formatLKR } from '../utils/goldRates';
 
   const getChannelMainName = (channelCode) => {
     switch (channelCode) {
@@ -68,7 +68,7 @@ export default function DailyReportView({
   }, [leaves, reportDate]);
 
   // 3. Gold Rates for Valuation
-  const goldRates = useMemo(() => getDailyGoldRates(), []);
+  const goldRates = useGoldRates();
   const rate22KGram = goldRates?.rates?.['Gold 22K']?.perGram || 39531.25;
 
   // 4. Compute Comprehensive Day Metrics
