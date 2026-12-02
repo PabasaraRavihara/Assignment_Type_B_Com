@@ -605,9 +605,9 @@ export default function DashboardView({
     });
 
     const extList = Array.from(extMap.values()).map(s => {
-      const avgLoss = s.lossPcts.length > 0
+            const avgLoss = s.lossPcts.length > 0
         ? parseFloat((s.lossPcts.reduce((a, b) => a + b, 0) / s.lossPcts.length).toFixed(2))
-        : s.agreedLossPct;
+        : null;
       return {
         ...s,
         ordersCount: s.orders.length,
@@ -2095,7 +2095,14 @@ export default function DashboardView({
                             </div>
                             <div style={{ background: 'rgba(10, 15, 29, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '8px', padding: '8px 12px' }}>
                               <div style={{ fontSize: '10.5px', color: '#94a3b8' }}>Loss Ceiling / Actual</div>
-                              <div style={{ fontSize: '14px', fontWeight: '800', color: '#f87171' }}>≤ {shop.agreedLossPct}% / {shop.avgLossPct}%</div>
+                              <div style={{
+  fontSize: '14px',
+  fontWeight: '800',
+  color: shop.avgLossPct === null ? '#94a3b8'
+       : shop.avgLossPct > shop.agreedLossPct ? '#f87171' : '#4ade80'
+}}>
+  ≤ {shop.agreedLossPct}% / {shop.avgLossPct === null ? 'Pending' : `${shop.avgLossPct}%`}
+</div>
                             </div>
                           </div>
 
