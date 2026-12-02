@@ -18,7 +18,7 @@ import {
   RotateCcw 
 } from 'lucide-react';
 
-export default function TimeTrackerView({ timeLogs = [], craftsmen = [], designs = [], onAddTimeLog, onUpdateTimeLog }) {
+export default function TimeTrackerView({ timeLogs = [], craftsmen = [], designs = [], onAddTimeLog, onUpdateTimeLog, onDeleteTimeLog }) {
   const [showModal, setShowModal] = useState(false);
   const [craftsmanId, setCraftsmanId] = useState(craftsmen && craftsmen[0] ? craftsmen[0].id : '');
   const [designCode, setDesignCode] = useState(designs && designs[0] ? designs[0].code : '');
@@ -410,12 +410,13 @@ export default function TimeTrackerView({ timeLogs = [], craftsmen = [], designs
               </th>
               <th>Total Day Pay (Rs.)</th>
               <th>Gold Loss %</th>
+              {onDeleteTimeLog && <th style={{ textAlign: 'center' }}>Delete</th>}
             </tr>
           </thead>
           <tbody>
             {filteredTimeLogs.length === 0 ? (
               <tr>
-                <td colSpan="16" style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+                <td colSpan={onDeleteTimeLog ? 17 : 16} style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
                   <Calendar size={30} color="#64748b" style={{ margin: '0 auto 8px', display: 'block' }} />
                   <div style={{ color: '#cbd5e1', fontWeight: 'bold', fontSize: '14px', marginBottom: '4px' }}>
                     No piecework records found matching your date or search filters.
@@ -564,6 +565,25 @@ export default function TimeTrackerView({ timeLogs = [], craftsmen = [], designs
                   Rs. {t.totalPay ? t.totalPay.toLocaleString() : '0'}
                 </td>
                 <td style={{ textAlign: 'right', color: 'var(--text-main)', fontWeight: '600' }}>{t.goldLossPct}%</td>
+                {onDeleteTimeLog && (
+                  <td style={{ textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      title="Delete this piecework log"
+                      onClick={async () => {
+                        const ok = window.confirm(
+                          `Delete this piecework log?\n\n${t.date} • ${t.craftsmanName} • ${t.designCode}\nTotal pay: Rs. ${t.totalPay ? t.totalPay.toLocaleString() : 0}\n\nThe order itself is NOT deleted.`
+                        );
+                        if (!ok) return;
+                        const res = await onDeleteTimeLog(t.id);
+                        if (res && !res.ok) window.alert(res.error || 'Could not delete.');
+                      }}
+                      style={{ cursor: 'pointer', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.5)', color: '#f87171', borderRadius: '6px', padding: '4px 8px', fontSize: '12px', lineHeight: 1 }}
+                    >
+                      🗑
+                    </button>
+                  </td>
+                )}
               </tr>
             ))
           )}
