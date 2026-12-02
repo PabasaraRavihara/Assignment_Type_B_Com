@@ -222,7 +222,7 @@ const syncAllocationToTimeLog = async (alloc) => {
   };
 
   // order completed again -> its piecework log must be visible again even if it was deleted before
-  unmarkAlloc(targetAllocId);
+  await unmarkAlloc(targetAllocId);
 
   if (existingIdx !== -1) {
     timeLogsList[existingIdx] = { ...timeLogsList[existingIdx], ...syncedLog };
