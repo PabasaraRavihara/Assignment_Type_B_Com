@@ -81,17 +81,26 @@ const card = {
 const th = { textAlign: 'right', padding: '6px 8px', fontSize: '10.5px', color: '#94a3b8', fontWeight: 700, whiteSpace: 'nowrap', borderBottom: '1px solid rgba(148, 163, 184, 0.25)' };
 const td = { textAlign: 'right', padding: '6px 8px', fontSize: '12px', color: '#e2e8f0', whiteSpace: 'nowrap' };
 
-const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
+const GoldLedgerView = ({ allocations = [], craftsmen = [], goldTransactions = [], onAddGoldTx, onDeleteGoldTx }) => {
   const todayStr = localDateStr();
   const [search, setSearch] = useState('');
   const [onlyHolding, setOnlyHolding] = useState(true);
   const [rangeDays, setRangeDays] = useState(30);
   const [selectedId, setSelectedId] = useState(null);
   const [metalFilter, setMetalFilter] = useState('all');
+  // Return / Transfer modal
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveType, setMoveType] = useState('RETURN');
+  const [moveMetal, setMoveMetal] = useState('');
+  const [moveGrams, setMoveGrams] = useState('');
+  const [moveToId, setMoveToId] = useState('');
+  const [moveNote, setMoveNote] = useState('');
+  const [moveError, setMoveError] = useState('');
+  const [moveSaving, setMoveSaving] = useState(false);
 
   const holdings = useMemo(
-    () => computeCraftsmanGoldHoldings(allocations, craftsmen).map(h => ({ ...h, split: splitHolding(h) })),
-    [allocations, craftsmen]
+    () => computeCraftsmanGoldHoldings(allocations, craftsmen, goldTransactions).map(h => ({ ...h, split: splitHolding(h) })),
+    [allocations, craftsmen, goldTransactions]
   );
 
   // totals per metal (gold 18K, platinum ... are never added together)
@@ -129,12 +138,12 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
     const cid = String(selected.craftsmanId || '').toUpperCase();
     const orders = (allocations || []).filter(a => String(a.craftsmanId || '').toUpperCase() === cid);
     const bal = {};
-    return buildCraftsmanGoldLedger(orders).map(r => {
+    return buildCraftsmanGoldLedger(orders, goldTransactions, selected.craftsmanId).map(r => {
       const k = metalGroupOf(r.metal);
       bal[k] = r3((bal[k] || 0) + r.delta); // running balance PER METAL GROUP
       return { ...r, group: k, groupBalance: bal[k] };
     });
-  }, [selected, allocations]);
+  }, [selected, allocations, goldTransactions]);
 
   const metalOptions = useMemo(() => {
     const set = new Set();
@@ -169,7 +178,8 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
             rows: rs,
             taken: r3(rs.reduce((s, r) => s + r.taken, 0)),
             usedAndAllowed: r3(rs.reduce((s, r) => s + r.used + r.allowed, 0)),
-            returned: r3(rs.reduce((s, r) => s + r.returned, 0)),
+            returned: r3(rs.reduce((s, r) => s + r.returned + (r.movedOut || 0), 0)),
+            received: r3(rs.reduce((s, r) => s + (r.movedIn || 0), 0)),
             endBalance: rs[rs.length - 1].groupBalance
           };
         });
@@ -180,6 +190,60 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
   const unsettledPast = selected
     ? selected.unsettledOrders.filter(u => u.reason !== 'Active Bench Order' && (metalFilter === 'all' || metalGroupOf(u.metalType) === metalFilter))
     : [];
+
+  // gold this craftsman holds that is NOT on a running order, per exact metal (this is what can be returned / transferred)
+  const movableByMetal = useMemo(() => {
+    const out = {};
+    (selected?.unsettledOrders || []).forEach(u => {
+      if (u.reason === 'Active Bench Order') return;
+      out[u.metalType] = r3((out[u.metalType] || 0) + u.unsettledGrams);
+    });
+    return out;
+  }, [selected]);
+
+  const openMove = (type = 'RETURN') => {
+    const metals = Object.keys(movableByMetal).filter(m => movableByMetal[m] > 0.005);
+    const preferred = metals.find(m => metalFilter === 'all' || metalGroupOf(m) === metalFilter) || metals[0] || '';
+    setMoveType(type);
+    setMoveMetal(preferred);
+    setMoveGrams(preferred ? String(movableByMetal[preferred]) : '');
+    setMoveToId('');
+    setMoveNote('');
+    setMoveError('');
+    setMoveOpen(true);
+  };
+
+  const saveMove = async () => {
+    if (!selected || !onAddGoldTx) return;
+    const grams = parseFloat(moveGrams);
+    const max = movableByMetal[moveMetal] || 0;
+    if (!moveMetal) { setMoveError('This craftsman holds no unreturned metal.'); return; }
+    if (!(grams > 0)) { setMoveError('Enter the grams.'); return; }
+    if (grams > max + 0.0005) { setMoveError(`He only holds ${g(max)} of ${moveMetal} outside running orders.`); return; }
+    if (moveType === 'TRANSFER' && !moveToId) { setMoveError('Choose the craftsman who receives the gold.'); return; }
+    const to = (craftsmen || []).find(c => String(c.id).toUpperCase() === String(moveToId).toUpperCase());
+    setMoveSaving(true);
+    const res = await onAddGoldTx({
+      type: moveType,
+      fromCraftsmanId: selected.craftsmanId,
+      fromCraftsmanName: selected.craftsmanName,
+      toCraftsmanId: moveType === 'TRANSFER' ? moveToId : undefined,
+      toCraftsmanName: moveType === 'TRANSFER' ? (to?.name || '') : undefined,
+      metalType: moveMetal,
+      grams,
+      note: moveNote
+    });
+    setMoveSaving(false);
+    if (res && res.ok) setMoveOpen(false);
+    else setMoveError((res && res.error) || 'Could not save.');
+  };
+
+  const undoTx = async (id) => {
+    if (!onDeleteGoldTx) return;
+    if (!window.confirm('Remove this gold entry? The gold goes back to where it was before.')) return;
+    const res = await onDeleteGoldTx(id);
+    if (res && !res.ok) window.alert(res.error || 'Could not remove.');
+  };
 
   const tile = (label, value, color, sub) => (
     <div key={label} style={{ flex: '1 1 170px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(10, 15, 29, 0.7)', border: `1px solid ${color}55` }}>
@@ -333,6 +397,12 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
                 <div style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.14)', border: '1.5px solid rgba(239, 68, 68, 0.6)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 800, color: '#fca5a5', marginBottom: '4px' }}>
                     <AlertTriangle size={14} /> Gold not returned to the workshop
+                    {onAddGoldTx && (
+                      <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: '6px' }}>
+                        <button type="button" onClick={() => openMove('RETURN')} style={{ cursor: 'pointer', fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '999px', background: 'rgba(52, 211, 153, 0.15)', border: '1px solid rgba(52, 211, 153, 0.6)', color: '#6ee7b7' }}>↩ Return to workshop</button>
+                        <button type="button" onClick={() => openMove('TRANSFER')} style={{ cursor: 'pointer', fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.6)', color: '#7dd3fc' }}>➡ Give to another craftsman</button>
+                      </span>
+                    )}
                   </div>
                   {unsettledPast.map(u => {
                     const age = u.date ? daysBetween(u.date, todayStr) : 0;
@@ -364,7 +434,8 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
                           <span style={{ fontSize: '11.5px', color: '#cbd5e1' }}>
                             From workshop <strong style={{ color: col }}>{g(sec.taken)}</strong>
                             {' • '}Used <strong>{g(sec.usedAndAllowed)}</strong>
-                            {' • '}Returned <strong style={{ color: '#34d399' }}>{g(sec.returned)}</strong>
+                            {sec.received > 0 && <>{' • '}Received <strong style={{ color: '#7dd3fc' }}>{g(sec.received)}</strong></>}
+                            {' • '}Returned / given out <strong style={{ color: '#34d399' }}>{g(sec.returned)}</strong>
                             {' • '}End of day in hand <strong style={{ color: col }}>{g(sec.endBalance)}</strong>
                           </span>
                         </div>
@@ -379,12 +450,31 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
                                 <th style={th}>From workshop</th>
                                 <th style={th}>Item weight</th>
                                 <th style={th}>Allowed loss</th>
-                                <th style={th}>Returned</th>
+                                <th style={th}>Returned / given out</th>
                                 <th style={th}>{sec.group} in hand after</th>
                               </tr>
                             </thead>
                             <tbody>
-                              {sec.rows.map(r => (
+                              {sec.rows.map(r => r.isTx ? (
+                                <tr key={r.id} style={{ borderTop: '1px solid rgba(148, 163, 184, 0.12)', background: r.txType === 'IN' ? 'rgba(56, 189, 248, 0.07)' : 'rgba(52, 211, 153, 0.06)' }}>
+                                  <td style={{ ...td, textAlign: 'left', fontWeight: 700, color: r.txType === 'IN' ? '#7dd3fc' : (r.txType === 'RETURN' ? '#6ee7b7' : '#7dd3fc'), whiteSpace: 'normal' }}>
+                                    {r.workOrder}
+                                    {r.time && <span style={{ marginLeft: '6px', fontSize: '10px', color: '#94a3b8', fontWeight: 400 }}>{r.time}</span>}
+                                    {r.note && <div style={{ fontSize: '10.5px', color: '#94a3b8', fontWeight: 400 }}>{r.note}</div>}
+                                    {onDeleteGoldTx && (
+                                      <button type="button" onClick={() => undoTx(r.id)} title="Remove this entry" style={{ marginLeft: '8px', cursor: 'pointer', fontSize: '10px', background: 'none', border: 'none', color: '#f87171', textDecoration: 'underline', padding: 0 }}>undo</button>
+                                    )}
+                                  </td>
+                                  <td style={{ ...td, textAlign: 'left', color: '#cbd5e1' }}>{r.metal}</td>
+                                  <td style={td}>—</td>
+                                  <td style={{ ...td, color: '#7dd3fc', fontWeight: 700 }}>{r.movedIn > 0 ? `+${g(r.movedIn)}` : '—'}</td>
+                                  <td style={td}>—</td>
+                                  <td style={td}>—</td>
+                                  <td style={td}>—</td>
+                                  <td style={{ ...td, color: r.movedOut > 0 ? '#7dd3fc' : '#34d399', fontWeight: 700 }}>{(r.returned + r.movedOut) > 0 ? `−${g(r.returned + r.movedOut)}` : '—'}</td>
+                                  <td style={{ ...td, fontWeight: 800, color: col }}>{g(r.groupBalance)}</td>
+                                </tr>
+                              ) : (
                                 <tr key={r.id} style={{ borderTop: '1px solid rgba(148, 163, 184, 0.12)' }}>
                                   <td style={{ ...td, textAlign: 'left', color: '#fef08a', fontWeight: 700 }}>
                                     {r.workOrder}
@@ -414,12 +504,88 @@ const GoldLedgerView = ({ allocations = [], craftsmen = [] }) => {
                 <strong>How to read:</strong> "Needed" is the gold the order requires. "Carried in" is leftover gold from the previous order,
                 so the workshop only gives "From workshop". In hand after = metal given − item weight − allowed loss − metal returned.
                 Every metal (22K, 18K, 14K, 10K, Silver, Platinum ...) has its own balance and is never added to another metal.
+                Gold he did not return stays in his hand and is used automatically on his next orders (the workshop then issues less).
+                If it must leave his hand, use <em>Return to workshop</em> or <em>Give to another craftsman</em>; both appear here as their own rows.
                 Colour variants of the same karat (e.g. 18K Yellow and 18K White) are shown together under 18K. Rows are grouped by the order's dispatch date.
               </div>
             </>
           )}
         </div>
       </div>
+      {moveOpen && selected && (() => {
+        const metals = Object.keys(movableByMetal).filter(m => movableByMetal[m] > 0.005);
+        const max = movableByMetal[moveMetal] || 0;
+        const others = (craftsmen || []).filter(c => String(c.id).toUpperCase() !== String(selected.craftsmanId).toUpperCase());
+        const field = { width: '100%', boxSizing: 'border-box', background: 'rgba(10, 15, 29, 0.9)', color: '#f1f5f9', border: '1px solid rgba(148, 163, 184, 0.4)', borderRadius: '6px', padding: '7px 8px', fontSize: '13px' };
+        const lbl = { display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#cbd5e1', margin: '10px 0 4px' };
+        return (
+          <div onClick={() => setMoveOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 99990, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ ...card, width: '100%', maxWidth: '440px', padding: '18px', border: '1.5px solid rgba(212, 175, 55, 0.5)', maxHeight: '92vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '16px', color: '#fef08a' }}>Move held gold</strong>
+                <button type="button" onClick={() => setMoveOpen(false)} style={{ cursor: 'pointer', background: 'none', border: 'none', color: '#f87171', fontSize: '16px' }}>✕</button>
+              </div>
+              <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
+                From <strong style={{ color: '#f1f5f9' }}>{selected.craftsmanName}</strong> ({selected.craftsmanId}). Only gold that is not on a running order can be moved.
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                {[['RETURN', '↩ Return to workshop', '#34d399'], ['TRANSFER', '➡ Give to another craftsman', '#38bdf8']].map(([k, label, col]) => (
+                  <button key={k} type="button" onClick={() => { setMoveType(k); setMoveError(''); }} style={{
+                    flex: 1, cursor: 'pointer', fontSize: '12px', fontWeight: 700, padding: '8px 6px', borderRadius: '8px',
+                    background: moveType === k ? `${col}25` : 'rgba(10, 15, 29, 0.7)', border: `1.5px solid ${moveType === k ? col : 'rgba(148,163,184,0.3)'}`, color: moveType === k ? col : '#94a3b8'
+                  }}>{label}</button>
+                ))}
+              </div>
+
+              {metals.length === 0 ? (
+                <div style={{ marginTop: '14px', color: '#fca5a5', fontSize: '12.5px' }}>This craftsman holds no unreturned metal right now.</div>
+              ) : (
+                <>
+                  <label style={lbl}>Metal</label>
+                  <select value={moveMetal} onChange={(e) => { setMoveMetal(e.target.value); setMoveGrams(String(movableByMetal[e.target.value] || '')); setMoveError(''); }} style={field}>
+                    {metals.map(m => <option key={m} value={m}>{m} — holds {g(movableByMetal[m])}</option>)}
+                  </select>
+
+                  <label style={lbl}>Grams ({moveType === 'RETURN' ? 'handed back' : 'given'}) — max {g(max)}</label>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <input type="number" step="0.001" min="0" value={moveGrams} onChange={(e) => { setMoveGrams(e.target.value); setMoveError(''); }} style={field} />
+                    <button type="button" onClick={() => setMoveGrams(String(max))} style={{ cursor: 'pointer', whiteSpace: 'nowrap', fontSize: '11.5px', fontWeight: 700, padding: '0 10px', borderRadius: '6px', background: 'rgba(212,175,55,0.15)', border: '1px solid rgba(212,175,55,0.5)', color: '#fef08a' }}>All</button>
+                  </div>
+
+                  {moveType === 'TRANSFER' && (
+                    <>
+                      <label style={lbl}>Give to</label>
+                      <select value={moveToId} onChange={(e) => { setMoveToId(e.target.value); setMoveError(''); }} style={field}>
+                        <option value="">Select craftsman...</option>
+                        {others.map(c => <option key={c.id} value={c.id}>{c.id} — {c.name}</option>)}
+                      </select>
+                    </>
+                  )}
+
+                  <label style={lbl}>Note (optional)</label>
+                  <input type="text" value={moveNote} onChange={(e) => setMoveNote(e.target.value)} placeholder="e.g. needed for a rush order" style={field} />
+
+                  <div style={{ marginTop: '10px', fontSize: '11.5px', color: '#cbd5e1', background: 'rgba(10, 15, 29, 0.7)', border: '1px solid rgba(148, 163, 184, 0.25)', borderRadius: '8px', padding: '8px 10px', lineHeight: 1.5 }}>
+                    {moveType === 'RETURN'
+                      ? <>{selected.craftsmanName} holds <strong>{g(max)}</strong> → after this <strong>{g(Math.max(0, max - (parseFloat(moveGrams) || 0)))}</strong> stays with him.</>
+                      : <>Moves <strong>{g(parseFloat(moveGrams) || 0)}</strong> from {selected.craftsmanName} to the receiver. The receiver will use it automatically on his next orders.</>}
+                  </div>
+                </>
+              )}
+
+              {moveError && <div style={{ marginTop: '10px', color: '#fca5a5', fontSize: '12px' }}>⚠️ {moveError}</div>}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
+                <button type="button" onClick={() => setMoveOpen(false)} className="btn-ghost-secondary">Cancel</button>
+                <button type="button" onClick={saveMove} disabled={moveSaving || metals.length === 0} className="btn-gold-primary">
+                  {moveSaving ? 'Saving...' : (moveType === 'RETURN' ? 'Confirm return' : 'Confirm transfer')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
