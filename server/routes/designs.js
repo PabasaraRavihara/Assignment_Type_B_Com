@@ -72,8 +72,24 @@ router.get('/:code', (req, res) => {
 });
 
 // POST new design with operations
+// Allowed wastage % by metal: Gold 22K = 3.75%, Silver = 10%, every other metal (other gold, platinum, ...) = 5%
+const metalLossPct = (metal) => {
+  const m = String(metal || '').toLowerCase();
+  if (m.includes('silver')) return 10;
+  if (m.includes('22k')) return 3.75;
+  return 5;
+};
+
+// Estimated metal weight (g) to issue per piece; blank = not set
+const parseEstWeight = (v) => {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = parseFloat(v);
+  return !isNaN(n) && n > 0 ? parseFloat(n.toFixed(3)) : null;
+};
+
 router.post('/', async (req, res) => {
-  const { code, name, category, goldKarat, metalType, operations, skillTier, allowableGoldLossPct, allowableLossPct, description, totalSMT: rawSMT, craftingMethod, imageUrl, image } = req.body;
+  const { code, name, category, goldKarat, metalType, operations, skillTier, allowableGoldLossPct, allowableLossPct, description, totalSMT: rawSMT, craftingMethod, imageUrl, image, estimatedWeightGrams } = req.body;
   if (!code || !name) return res.status(400).json({ error: 'Design code and name required' });
 
   const existingIdx = designsMaster.findIndex(d => d.code.toUpperCase() === code.toUpperCase());
@@ -119,7 +135,7 @@ router.post('/', async (req, res) => {
   const rate = selectedTier === 'Grade A' ? 11.50 : selectedTier === 'Grade B' ? 9.50 : 7.50;
   const labourCost = parseFloat((calcSMT * rate).toFixed(2));
   const selectedMetal = metalType || goldKarat || "Gold 22K";
-  const defaultLoss = selectedMetal.includes('Platinum') ? 2.0 : selectedMetal.includes('Silver') ? 5.0 : 3.0;
+  const defaultLoss = metalLossPct(selectedMetal);
   const rawLoss = allowableLossPct !== undefined ? allowableLossPct : allowableGoldLossPct;
   const lossPct = (rawLoss !== undefined && rawLoss !== null && rawLoss !== '') ? parseFloat(rawLoss) : defaultLoss;
 
@@ -136,6 +152,7 @@ router.post('/', async (req, res) => {
     labourCost,
     allowableGoldLossPct: lossPct,
     allowableLossPct: lossPct,
+    estimatedWeightGrams: parseEstWeight(estimatedWeightGrams) ?? null,
     imageUrl: imageUrl || image || '',
     description: description || `Master workshop design for ${name.trim()}`,
     operations: processedOps
@@ -173,7 +190,7 @@ router.put('/:code', async (req, res) => {
   }
 
   const existing = designsMaster[existingIdx];
-  const { name, category, goldKarat, metalType, operations, skillTier, allowableGoldLossPct, allowableLossPct, description, totalSMT: rawSMT, craftingMethod, imageUrl, image, resetToDefault, removeImage } = req.body;
+  const { name, category, goldKarat, metalType, operations, skillTier, allowableGoldLossPct, allowableLossPct, description, totalSMT: rawSMT, craftingMethod, imageUrl, image, resetToDefault, removeImage, estimatedWeightGrams } = req.body;
 
   let calcSMT = rawSMT !== undefined ? parseFloat(parseFloat(rawSMT).toFixed(1)) : existing.totalSMT;
   let processedOps = existing.operations || [];
@@ -216,7 +233,7 @@ router.put('/:code', async (req, res) => {
   const rate = selectedTier === 'Grade A' ? 11.50 : selectedTier === 'Grade B' ? 9.50 : 7.50;
   const labourCost = parseFloat((calcSMT * rate).toFixed(2));
   const selectedMetal = metalType || goldKarat || existing.metalType || "Gold 22K";
-  const defaultLoss = selectedMetal.includes('Platinum') ? 2.0 : selectedMetal.includes('Silver') ? 5.0 : 3.0;
+  const defaultLoss = metalLossPct(selectedMetal);
   const rawLoss = allowableLossPct !== undefined ? allowableLossPct : allowableGoldLossPct;
   const lossPct = (rawLoss !== undefined && rawLoss !== null && rawLoss !== '') ? parseFloat(rawLoss) : parseFloat(existing.allowableLossPct ?? existing.allowableGoldLossPct ?? defaultLoss);
 
@@ -244,6 +261,7 @@ router.put('/:code', async (req, res) => {
     labourCost,
     allowableGoldLossPct: lossPct,
     allowableLossPct: lossPct,
+    estimatedWeightGrams: estimatedWeightGrams !== undefined ? parseEstWeight(estimatedWeightGrams) : (existing.estimatedWeightGrams ?? null),
     imageUrl: effectiveImageUrl,
     description: description !== undefined ? description : existing.description,
     operations: processedOps
