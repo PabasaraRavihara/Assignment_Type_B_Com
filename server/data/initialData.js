@@ -1,5 +1,4 @@
 const craftsmenList = require('./craftsmenData');
-const { octAllocations, octLeaves } = require('./octoberSampleData');
 
 const operationsMaster = [
   { id: "OP-01", name: "Gold Melting & Ingot Casting", dept: "Foundry / Prep", skillTier: "Grade C", allowancePct: 0.18, workstation: "Induction Crucible Station", nvqLevel: "NVQ L2" },
@@ -332,8 +331,7 @@ let leavesList = [
   { id: "LV-004", date: "2026-11-02", craftsmanId: "C050", craftsmanName: "Mr. A.G.SURESH SANDANUWAN", empNo: "1268", leaveType: "Full Day Leave (13h)", hoursDeducted: 13.0, reason: "Personal leave", status: "Approved" },
   { id: "LV-005", date: "2026-11-03", craftsmanId: "C024", craftsmanName: "Mr. H.R.M.R.S.B.HERATH", empNo: "1256", leaveType: "Full Day Leave (13h)", hoursDeducted: 13.0, reason: "Sick leave - fever", status: "Approved" },
   { id: "LV-006", date: "2026-11-04", craftsmanId: "C051", craftsmanName: "Mr. L.G.B.SAMPATH", empNo: "1298", leaveType: "Full Day Leave (13h)", hoursDeducted: 13.0, reason: "Religious observance", status: "Approved" },
-  { id: "LV-007", date: "2026-11-05", craftsmanId: "C034", craftsmanName: "Mr. S.P.S.WIJEWARDANE", empNo: "1258", leaveType: "Full Day Leave (13h)", hoursDeducted: 13.0, reason: "Family event", status: "Approved" },
-  ...octLeaves
+  { id: "LV-007", date: "2026-11-05", craftsmanId: "C034", craftsmanName: "Mr. S.P.S.WIJEWARDANE", empNo: "1258", leaveType: "Full Day Leave (13h)", hoursDeducted: 13.0, reason: "Family event", status: "Approved" }
 ];
 
 // Multi-Channel Order Allocations: External Shop, Own Showroom, Factory Stock, Owner Special
@@ -738,8 +736,7 @@ let allocationsList = [
     goldIssuedGrams: 44.00,
     goldReturnedGrams: null,
     goldLossPct: null
-  },
-  ...octAllocations
+  }
 ];
 
 let timeLogsList = [
