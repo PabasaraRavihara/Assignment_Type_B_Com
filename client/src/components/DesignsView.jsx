@@ -7,6 +7,7 @@ import {
 import { CRAFTING_METHODS, getCraftingMethodInfo } from '../utils/craftingRoutes';
 import { DEFAULT_DESIGN_PHOTOS, getDesignDisplayImage, getLuxuryJewellerySvg, processImageFile } from '../utils/designImages';
 import JewelleryPhotoZoomModal from './JewelleryPhotoZoomModal';
+import { getMetalScrapCeiling } from '../utils/floorTiming';
 
 export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
   const [selectedMetal, setSelectedMetal] = useState('ALL');
@@ -34,7 +35,8 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
     craftingMethod: 'HANDMADE',
     skillTier: 'Grade A',
     totalSMT: 90,
-    allowableLossPct: 3.0,
+    allowableLossPct: 3.75,
+    estimatedWeightGrams: '',
     imageUrl: '',
     description: ''
   });
@@ -110,7 +112,8 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
     setIsSubmitting(true);
     try {
       if (onAddDesign) {
-        const parsedLoss = parseFloat(formData.allowableLossPct);
+        const parsedLoss = getMetalScrapCeiling(formData.metalType);
+        const parsedEst = parseFloat(formData.estimatedWeightGrams);
         const result = await onAddDesign({
           code: formData.code.trim().toUpperCase(),
           name: formData.name.trim(),
@@ -119,8 +122,9 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
           craftingMethod: formData.craftingMethod || 'HANDMADE',
           skillTier: formData.skillTier,
           totalSMT: parseFloat(formData.totalSMT) || 60,
-          allowableLossPct: !isNaN(parsedLoss) ? parsedLoss : 3.0,
-          allowableGoldLossPct: !isNaN(parsedLoss) ? parsedLoss : 3.0,
+          allowableLossPct: parsedLoss,
+          allowableGoldLossPct: parsedLoss,
+          estimatedWeightGrams: !isNaN(parsedEst) && parsedEst > 0 ? parsedEst : null,
           imageUrl: formData.imageUrl || '',
           description: formData.description
         });
@@ -138,7 +142,8 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
         craftingMethod: 'HANDMADE',
         skillTier: 'Grade A',
         totalSMT: 90,
-        allowableLossPct: 3.0,
+        allowableLossPct: 3.75,
+        estimatedWeightGrams: '',
         imageUrl: '',
         description: ''
       });
@@ -162,7 +167,8 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
       craftingMethod: design.craftingMethod || 'HANDMADE',
       skillTier: design.skillTier || 'Grade B',
       totalSMT: design.totalSMT || 60,
-      allowableLossPct: design.allowableLossPct ?? design.allowableGoldLossPct ?? 3.0,
+      allowableLossPct: getMetalScrapCeiling(design.metalType || design.goldKarat || 'Gold 22K'),
+      estimatedWeightGrams: design.estimatedWeightGrams ?? '',
       imageUrl: activePhoto,
       description: design.description || ''
     });
@@ -175,7 +181,8 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
     setIsUpdating(true);
     try {
       if (onUpdateDesign) {
-        const parsedLoss = parseFloat(editFormData.allowableLossPct);
+        const parsedLoss = getMetalScrapCeiling(editFormData.metalType);
+        const parsedEst = parseFloat(editFormData.estimatedWeightGrams);
         const activeImg = (editFormData.imageUrl && editFormData.imageUrl.trim() !== '') 
           ? editFormData.imageUrl.trim() 
           : (editingDesign.imageUrl || DEFAULT_DESIGN_PHOTOS[editingDesign.code?.toUpperCase()] || '');
@@ -186,8 +193,9 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
           craftingMethod: editFormData.craftingMethod || 'HANDMADE',
           skillTier: editFormData.skillTier,
           totalSMT: parseFloat(editFormData.totalSMT) || 60,
-          allowableLossPct: !isNaN(parsedLoss) ? parsedLoss : 3.0,
-          allowableGoldLossPct: !isNaN(parsedLoss) ? parsedLoss : 3.0,
+          allowableLossPct: parsedLoss,
+          allowableGoldLossPct: parsedLoss,
+          estimatedWeightGrams: !isNaN(parsedEst) && parsedEst > 0 ? parsedEst : null,
           imageUrl: activeImg,
           description: editFormData.description
         });
@@ -525,9 +533,17 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
                   <div>
                     <div style={{ fontSize: '10.5px', color: '#94a3b8', textTransform: 'uppercase' }}>Allowable Loss</div>
                     <div className="design-allowable-loss" style={{ fontSize: '16px', fontWeight: '800', color: metal.color }}>
-                      {d.allowableLossPct ?? d.allowableGoldLossPct ?? 3.0}%
+                      {getMetalScrapCeiling(d.metalType || d.goldKarat)}%
                     </div>
                     <div style={{ fontSize: '10px', color: '#64748b' }}>Ceiling limit</div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '10.5px', color: '#94a3b8', textTransform: 'uppercase' }}>Est. Issue Weight</div>
+                    <div style={{ fontSize: '16px', fontWeight: '800', color: '#fbbf24' }}>
+                      {d.estimatedWeightGrams ? `${d.estimatedWeightGrams}g` : '—'}
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>Per piece</div>
                   </div>
                 </div>
               </div>
@@ -758,10 +774,7 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
                     value={formData.metalType}
                     onChange={(e) => {
                       const metal = e.target.value;
-                      let defaultLoss = 3.0;
-                      if (metal.includes('Platinum')) defaultLoss = 2.0;
-                      else if (metal.includes('Silver')) defaultLoss = 5.0;
-                      setFormData(prev => ({ ...prev, metalType: metal, allowableLossPct: defaultLoss }));
+                      setFormData(prev => ({ ...prev, metalType: metal, allowableLossPct: getMetalScrapCeiling(metal) }));
                     }}
                     style={{ width: '100%', padding: '8px 12px', fontSize: '13px' }}
                   >
@@ -959,12 +972,31 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
                     step="any"
                     min="0"
                     max="25"
-                    value={formData.allowableLossPct}
-                    onChange={(e) => setFormData(prev => ({ ...prev, allowableLossPct: e.target.value }))}
-                    style={{ width: '100%', padding: '8px 10px', fontSize: '13px' }}
+                    value={getMetalScrapCeiling(formData.metalType)}
+                    readOnly
+                    title="Set automatically from the selected metal"
+                    style={{ width: '100%', padding: '8px 10px', fontSize: '13px', opacity: 0.85, cursor: 'not-allowed' }}
                   />
-                  <span style={{ fontSize: '10px', color: '#64748b' }}>Max allowable loss</span>
+                  <span style={{ fontSize: '10px', color: '#64748b' }}>Auto from metal (22K 3.75% • other gold 5% • silver 10% • others 5%)</span>
                 </div>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
+                  Estimated Weight to Issue (g) per piece
+                </label>
+                <input 
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 18.500"
+                  value={formData.estimatedWeightGrams}
+                  onChange={(e) => setFormData(prev => ({ ...prev, estimatedWeightGrams: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 10px', fontSize: '13px', fontWeight: 'bold', color: '#fbbf24' }}
+                />
+                <span style={{ fontSize: '10px', color: '#64748b' }}>
+                  Metal weight the workshop should issue for 1 piece. It is filled in automatically when this design is dispatched.
+                </span>
               </div>
 
               <div style={{ marginBottom: '16px' }}>
@@ -1097,10 +1129,7 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
                     value={editFormData.metalType}
                     onChange={(e) => {
                       const metal = e.target.value;
-                      let defaultLoss = 3.0;
-                      if (metal.includes('Platinum')) defaultLoss = 2.0;
-                      else if (metal.includes('Silver')) defaultLoss = 5.0;
-                      setEditFormData(prev => ({ ...prev, metalType: metal, allowableLossPct: defaultLoss }));
+                      setEditFormData(prev => ({ ...prev, metalType: metal, allowableLossPct: getMetalScrapCeiling(metal) }));
                     }}
                     style={{ width: '100%', padding: '8px 12px', fontSize: '13px' }}
                   >
@@ -1298,12 +1327,31 @@ export default function DesignsView({ designs, onAddDesign, onUpdateDesign }) {
                     step="any"
                     min="0"
                     max="25"
-                    value={editFormData.allowableLossPct}
-                    onChange={(e) => setEditFormData(prev => ({ ...prev, allowableLossPct: e.target.value }))}
-                    style={{ width: '100%', padding: '8px 10px', fontSize: '13px' }}
+                    value={getMetalScrapCeiling(editFormData.metalType)}
+                    readOnly
+                    title="Set automatically from the selected metal"
+                    style={{ width: '100%', padding: '8px 10px', fontSize: '13px', opacity: 0.85, cursor: 'not-allowed' }}
                   />
-                  <span style={{ fontSize: '10px', color: '#64748b' }}>Max allowable loss</span>
+                  <span style={{ fontSize: '10px', color: '#64748b' }}>Auto from metal (22K 3.75% • other gold 5% • silver 10% • others 5%)</span>
                 </div>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary, #cbd5e1)', marginBottom: '6px' }}>
+                  Estimated Weight to Issue (g) per piece
+                </label>
+                <input 
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 18.500"
+                  value={editFormData.estimatedWeightGrams}
+                  onChange={(e) => setEditFormData(prev => ({ ...prev, estimatedWeightGrams: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 10px', fontSize: '13px', fontWeight: 'bold', color: '#fbbf24' }}
+                />
+                <span style={{ fontSize: '10px', color: '#64748b' }}>
+                  Metal weight the workshop should issue for 1 piece. It is filled in automatically when this design is dispatched.
+                </span>
               </div>
 
               <div style={{ marginBottom: '16px' }}>
