@@ -22,7 +22,10 @@ import {
 import api from '../api';
 
 export default function MonthlyReportView({ onNavigateTab }) {
-  const [reportMonth, setReportMonth] = useState('2026-11');
+  const [reportMonth, setReportMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -751,9 +754,12 @@ export default function MonthlyReportView({ onNavigateTab }) {
             onChange={(e) => setReportMonth(e.target.value)}
             style={{ padding: '8px 14px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.8)', border: '1px solid rgba(212, 175, 55, 0.3)', color: '#fff', fontWeight: 'bold' }}
           >
-            <option value="2026-11">November 2026 (Active Month)</option>
-            <option value="2026-10">October 2026 (Prior Month)</option>
-            <option value="2026-09">September 2026 (Historical)</option>
+            {(reportData.availableMonths && reportData.availableMonths.length > 0
+              ? reportData.availableMonths
+              : [{ key: reportMonth, label: reportData.period }]
+            ).map(m => (
+              <option key={m.key} value={m.key}>{m.label}</option>
+            ))}
           </select>
 
           <button className="btn-ghost-secondary" onClick={handlePrint} title="Print or Save PDF Briefing">
@@ -767,6 +773,12 @@ export default function MonthlyReportView({ onNavigateTab }) {
           </button>
         </div>
       </div>
+
+      {reportData.hasData === false && (
+        <div className="no-print" style={{ margin: '0 0 16px 0', padding: '16px 20px', borderRadius: '10px', background: 'rgba(148, 163, 184, 0.08)', border: '1px dashed rgba(212, 175, 55, 0.45)', color: '#fef08a', fontSize: '14px', fontWeight: 'bold', textAlign: 'center' }}>
+          No data for {reportData.period}. No work orders have been recorded for this month, so every figure below is 0.
+        </div>
+      )}
 
       {/* ========================================================
           PAGE 1: Executive Overview & Multi-Channel Attribution
@@ -1078,7 +1090,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
                   <span>The Monthly Capacity Leak Waterfall (Where the Missing Hours Went)</span>
                 </h3>
                 <p style={{ fontSize: '12px', color: '#94a3b8', margin: '3px 0 0 0' }}>
-                  Full breakdown of 19,656 Gross Available Plant Hours across the 26-day working month for 63 benches.
+                  Full breakdown of {monthlyCapacityWaterfall.grossShiftHours.toLocaleString()} Gross Available Plant Hours across the {reportData.workforce.workingDaysInMonth}-day working month for {reportData.workforce.totalCraftsmen} benches.
                 </p>
               </div>
               <div style={{ textAlign: 'right' }}>
