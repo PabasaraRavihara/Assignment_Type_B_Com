@@ -10,6 +10,7 @@ const { getAllocations, setAllocations, saveAllocationsToDisk } = require('../da
 const { ensureDbConnected } = require('../db');
 const { getUnifiedLeaves } = require('./leaves');
 const { checkClearance } = require('../utils/goldLedger');
+const { getGoldTx } = require('../data/goldTxStore');
 let { craftsmenList, designsMaster, timeLogsList } = require('../data/initialData');
 
 // Helper to sync from MongoDB Atlas if available
@@ -334,7 +335,7 @@ router.post('/', async (req, res) => {
         metalType: metalType || design.metalType || 'Gold 22K',
         goldIssuedGrams,
         goldOffsetGrams: req.body.goldOffsetGrams
-      });
+      }, getGoldTx());
       if (!clr.ok && (process.env.GOLD_LOCK_MODE || 'warn') === 'block') {
         return res.status(409).json({ error: clr.message, clearance: clr });
       }
@@ -479,7 +480,7 @@ router.post('/bulk', async (req, res) => {
           metalType: it.metalType || 'Gold 22K',
           goldIssuedGrams: it.goldIssuedGrams,
           goldOffsetGrams: it.goldOffsetGrams
-        });
+        }, getGoldTx());
         if (!clr.ok) blocked.push({ craftsmanId: it.craftsmanId, ...clr });
       }
       if (blocked.length) {
