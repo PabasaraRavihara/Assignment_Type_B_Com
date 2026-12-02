@@ -38,7 +38,9 @@ import {
   STANDARD_METALS,
   formatDurationMinutes,
   getScheduledAllocationsForDate,
-  evaluateOrderLiveStatus
+  evaluateOrderLiveStatus,
+  computeActualWorkedMinutes,
+  countWorkingMinutesBetween
 } from '../utils/floorTiming';
 import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 
@@ -247,10 +249,27 @@ export default function LiveFloorMonitor({
   const [vaultGoldReturned, setVaultGoldReturned] = useState('');
   const [vaultCompletedQty, setVaultCompletedQty] = useState(1);
   const [vaultCarryForward, setVaultCarryForward] = useState(false);
+  const [vaultNightWorked, setVaultNightWorked] = useState(false);
+  const [vaultHoursEdited, setVaultHoursEdited] = useState(false);
+  const [vaultNow, setVaultNow] = useState(new Date());
 
   useEffect(() => { setVaultCarryForward(false); }, [completingAlloc]);
   const vaultModalRef = useRef(null);
   const vaultActualHoursInputRef = useRef(null);
+
+  // Auto "Actual Hours Taken": live-update while the modal is open (until the user types their own value)
+  useEffect(() => {
+    if (!completingAlloc) return;
+    const t = setInterval(() => setVaultNow(new Date()), 30000);
+    return () => clearInterval(t);
+  }, [completingAlloc]);
+
+  const vaultAutoCalc = completingAlloc ? computeActualWorkedMinutes(completingAlloc, vaultNow, vaultNightWorked) : null;
+
+  useEffect(() => {
+    if (!completingAlloc || vaultHoursEdited || !vaultAutoCalc) return;
+    setVaultActualHours(String(parseFloat((vaultAutoCalc.workedMins / 60).toFixed(2))));
+  }, [completingAlloc, vaultHoursEdited, vaultNightWorked, vaultNow]);
 
   // Modal for Quick Time Adjust (Working Hours & ETA)
   const [quickTimeOrder, setQuickTimeOrder] = useState(null);
@@ -963,6 +982,8 @@ export default function LiveFloorMonitor({
     });
 
     setCompletingAlloc(null);
+    setVaultHoursEdited(false);
+    setVaultNightWorked(false);
     setVaultActualHours('');
     setVaultFinishGrams('');
     setVaultScrapGrams('');
@@ -995,10 +1016,25 @@ export default function LiveFloorMonitor({
       });
       return;
     }
-    onUpdateAllocation(targetId, {
-      ...order,
-      status: newStatus
-    });
+    // Track manual pause time so it can be removed from the Actual Hours Taken
+    const nowP = new Date();
+    const nowDateStr = getLocalDateStr(nowP);
+    const nowMinP = nowP.getHours() * 60 + nowP.getMinutes();
+    if (newStatus === 'Paused') {
+      onUpdateAllocation(targetId, { ...order, status: newStatus, manualPauseStartDate: nowDateStr, manualPauseStartMin: nowMinP });
+    } else {
+      let added = 0;
+      if (order.manualPauseStartDate) {
+        added = countWorkingMinutesBetween(order.manualPauseStartDate, order.manualPauseStartMin || 0, nowDateStr, nowMinP, false);
+      }
+      onUpdateAllocation(targetId, {
+        ...order,
+        status: newStatus,
+        manualPausedWorkMins: (parseFloat(order.manualPausedWorkMins) || 0) + added,
+        manualPauseStartDate: null,
+        manualPauseStartMin: null
+      });
+    }
   };
 
   return (
@@ -1962,9 +1998,13 @@ export default function LiveFloorMonitor({
                         type="button"
                         onClick={() => {
                           setCompletingAlloc(order);
-                          // Auto-suggest actual hours based on elapsed working time
-                          const estActualHours = parseFloat((order.elapsedWorkingMins / 60).toFixed(1));
-                          setVaultActualHours(String(estActualHours > 0 ? estActualHours : order.assumedHours || 8.0));
+                          // Auto-calc actual hours: Given/bench start -> now, minus breaks, off-shift & paused time
+                          const nowD = new Date();
+                          setVaultNow(nowD);
+                          setVaultHoursEdited(false);
+                          setVaultNightWorked(false);
+                          const auto = computeActualWorkedMinutes(order, nowD, false);
+                          setVaultActualHours(String(parseFloat((auto.workedMins / 60).toFixed(2))));
                           setVaultCompletedQty(order.qtyAllocated || 1);
                         }}
                         className="btn-gold-primary"
@@ -2137,12 +2177,32 @@ export default function LiveFloorMonitor({
                     step="any"
                     required
                     value={vaultActualHours}
-                    onChange={(e) => setVaultActualHours(e.target.value)}
+                    onChange={(e) => { setVaultHoursEdited(true); setVaultActualHours(e.target.value); }}
                     style={{ width: '100%', fontSize: '15px', fontWeight: 'bold', color: '#4ade80' }}
                   />
                   <span style={{ fontSize: '10px', color: '#94a3b8' }}>
                     Assumed: {completingAlloc.assumedHours || (completingAlloc.budgetedSMT / 60).toFixed(1)} hrs
                   </span>
+                  {vaultAutoCalc && (
+                    <div style={{ fontSize: '10px', color: '#7dd3fc', marginTop: '4px', lineHeight: 1.4 }}>
+                      ⏱ {vaultHoursEdited ? 'Manual value. ' : 'Auto: '}
+                      {formatMinutesToTime(completingAlloc.benchStartMin ?? completingAlloc.startMinutes ?? 435)} → {formatMinutesToTime(vaultNow.getHours() * 60 + vaultNow.getMinutes())}
+                      {' '}= {formatDurationMinutes(vaultAutoCalc.wallMins)}
+                      {vaultAutoCalc.breakMins > 0 && <> − breaks {formatDurationMinutes(vaultAutoCalc.breakMins)}</>}
+                      {vaultAutoCalc.offMins > 0 && <> − off/night {formatDurationMinutes(vaultAutoCalc.offMins)}</>}
+                      {vaultAutoCalc.manualPaused > 0 && <> − paused {formatDurationMinutes(vaultAutoCalc.manualPaused)}</>}
+                      {' '}= <strong>{formatDurationMinutes(vaultAutoCalc.workedMins)}</strong>
+                      {vaultHoursEdited && (
+                        <button type="button" onClick={() => setVaultHoursEdited(false)} style={{ marginLeft: '6px', background: 'none', border: 'none', color: '#fbbf24', cursor: 'pointer', fontSize: '10px', textDecoration: 'underline', padding: 0 }}>
+                          reset to auto
+                        </button>
+                      )}
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px', color: '#c4b5fd', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={vaultNightWorked} onChange={(e) => { setVaultNightWorked(e.target.checked); }} style={{ width: 'auto' }} />
+                        🌙 Night OT (after 8 PM) was worked
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 <div>
