@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import api from '../api';
 import { buildBenchSnapshot } from '../utils/benchTimeline';
-import { getDailyGoldRates, formatLKR } from '../utils/goldRates';
+import { useGoldRates, formatLKR } from '../utils/goldRates';
 import { 
   FACTORY_BREAKS, 
   formatMinutesToTime, 
@@ -39,6 +39,7 @@ export default function DashboardView({
   onReloadData,
   onDateChange
 }) {
+  const liveGoldRates = useGoldRates();
   // Bench alert counts (Paused / Late / Urgent) - details live in the Bench Timeline tab
   const benchAlerts = useMemo(
     () => buildBenchSnapshot(allocations, craftsmen).totals,
@@ -527,7 +528,7 @@ export default function DashboardView({
 
   // Granular Destination Sub-Breakdown for External Partner Shops & Ashadi Showrooms
   const { externalShopsBreakdown, showroomsBreakdown, totalGoldValuationLKR, totalDayGoldGrams } = useMemo(() => {
-    const goldRates = getDailyGoldRates();
+    const goldRates = liveGoldRates;
     const rate22KPerGram = goldRates?.rates?.['Gold 22K']?.perGram || 39531.25;
 
     const extMap = new Map();
@@ -638,7 +639,7 @@ export default function DashboardView({
       totalGoldValuationLKR: Math.round(totalGold * rate22KPerGram),
       totalDayGoldGrams: parseFloat(totalGold.toFixed(2))
     };
-  }, [dayAllocations, craftsmen, clientShops]);
+  }, [dayAllocations, craftsmen, clientShops, liveGoldRates]);
 
   // Automated Overdue Alert Alarm Controller (Strictly plays alert.wav ONLY when a bench becomes Overdue)
   const alertedOverdueBenchesRef = useRef(new Set());
@@ -2352,7 +2353,7 @@ export default function DashboardView({
                 <div style={{ textAlign: 'right' }}>
                   <span style={{ fontSize: '11px', color: '#94a3b8' }}>Valued at Colombo Sea Street Rate:</span>
                   <div style={{ fontSize: '15px', fontWeight: '800', color: '#fef08a' }}>
-                    {formatLKR(getDailyGoldRates()?.rates?.['Gold 22K']?.perGram)} / gram (22K)
+                    {formatLKR(liveGoldRates?.rates?.['Gold 22K']?.perGram)} / gram (22K)
                   </div>
                 </div>
               </div>
