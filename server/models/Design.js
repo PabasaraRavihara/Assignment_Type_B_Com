@@ -27,6 +27,7 @@ const designSchema = new mongoose.Schema({
   metalType: { type: String, default: 'Gold 22K' },
   allowableLossPct: { type: Number, default: 3.0 },
   allowableGoldLossPct: { type: Number, default: 3.0 },
+  estimatedWeightGrams: { type: Number, default: null },
   imageUrl: { type: String, default: '' },
   description: { type: String, default: '' },
   operations: [operationStepSchema]
