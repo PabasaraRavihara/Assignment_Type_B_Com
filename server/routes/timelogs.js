@@ -4,6 +4,8 @@ const mongoose = require('mongoose');
 const TimeLog = require('../models/TimeLog');
 const { ensureDbConnected } = require('../db');
 let { timeLogsList, craftsmenList, designsMaster } = require('../data/initialData');
+const initialDataModule = require('../data/initialData');
+const { isDeleted, markDeleted } = require('../data/deletedTimeLogs');
 
 // GET all time logs
 router.get('/', async (req, res) => {
@@ -29,7 +31,7 @@ router.get('/', async (req, res) => {
   }
 
   // Sort newest date first, and newest ID first
-  let results = [...timeLogsList].sort((a, b) => {
+  let results = [...timeLogsList].filter(t => !isDeleted(t)).sort((a, b) => {
     const da = a.date || '';
     const db = b.date || '';
     if (da !== db) return db.localeCompare(da);
@@ -178,6 +180,36 @@ router.put('/:id', async (req, res) => {
   }
 
   res.json(existing);
+});
+
+// DELETE a piecework log (does NOT touch the order itself)
+router.delete('/:id', async (req, res) => {
+  const id = req.params.id;
+  try {
+    await ensureDbConnected();
+    let found = timeLogsList.find(t => t.id === id) || null;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const doc = await TimeLog.findOne({ id }).lean();
+        if (doc) found = found || doc;
+        await TimeLog.deleteOne({ id });
+      } catch (e) {
+        console.log('MongoDB timelog delete notice:', e.message);
+      }
+    }
+    if (!found) return res.status(404).json({ error: 'Piecework log not found.' });
+
+    markDeleted(found);
+    timeLogsList = timeLogsList.filter(t => t.id !== id);
+    const original = initialDataModule.timeLogsList;
+    if (Array.isArray(original)) {
+      const i = original.findIndex(t => t.id === id);
+      if (i !== -1) original.splice(i, 1);
+    }
+    res.json({ ok: true, deleted: id });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete piecework log: ' + err.message });
+  }
 });
 
 module.exports = router;
