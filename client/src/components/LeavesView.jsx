@@ -10,6 +10,14 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
   const [searchTerm, setSearchTerm] = useState('');
   const [monthFilter, setMonthFilter] = useState('ALL');
 
+  // Month pills are built from the months that really have data
+  const monthOptions = (() => {
+    const keys = new Set();
+    (leaves || []).forEach(x => { if (x && x.date && /^\d{4}-\d{2}/.test(x.date)) keys.add(x.date.slice(0, 7)); });
+    const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    return [...keys].sort().reverse().map(k => ({ id: k, label: `${names[parseInt(k.slice(5, 7), 10) - 1]} ${k.slice(0, 4)}` }));
+  })();
+
   const today = new Date().toISOString().split('T')[0];
   const todayLeaves = (leaves || []).filter(l => l.date === today);
   const todayHoursLost = todayLeaves.reduce((sum, l) => sum + (l.hoursDeducted || 13.0), 0);
@@ -170,8 +178,7 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           {[
             { id: 'ALL', label: 'All Months' },
-            { id: '2026-11', label: 'November 2026' },
-            { id: '2026-10', label: 'October 2026' }
+            ...monthOptions
           ].map(m => (
             <button
               key={m.id}
