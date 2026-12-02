@@ -880,6 +880,16 @@ export default function App() {
     }
   };
 
+  const handleDeleteTimeLog = async (id) => {
+    try {
+      await api.delete(`/timelogs/${encodeURIComponent(id)}`);
+      setTimeLogs(prev => prev.filter(t => t.id !== id));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.response?.data?.error || err.message || 'Could not delete piecework log.' };
+    }
+  };
+
   const handleUpdateTimeLog = async (id, updatedData) => {
     try {
       const res = await api.put(`/timelogs/${id}`, updatedData);
@@ -1083,6 +1093,7 @@ export default function App() {
               designs={designs}
               onAddTimeLog={handleAddTimeLog}
               onUpdateTimeLog={handleUpdateTimeLog}
+              onDeleteTimeLog={handleDeleteTimeLog}
             />
           )}
 
