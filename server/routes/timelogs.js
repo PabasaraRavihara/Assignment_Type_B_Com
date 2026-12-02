@@ -5,7 +5,7 @@ const TimeLog = require('../models/TimeLog');
 const { ensureDbConnected } = require('../db');
 let { timeLogsList, craftsmenList, designsMaster } = require('../data/initialData');
 const initialDataModule = require('../data/initialData');
-const { isDeleted, markDeleted } = require('../data/deletedTimeLogs');
+const { isDeleted, markDeleted, syncFromDb } = require('../data/deletedTimeLogs');
 
 // GET all time logs
 router.get('/', async (req, res) => {
@@ -29,6 +29,9 @@ router.get('/', async (req, res) => {
   } catch (e) {
     console.log('MongoDB timelogs fetch notice:', e.message);
   }
+
+  // Load the deleted-log list from Atlas so deleted logs never come back after a refresh / restart
+  await syncFromDb();
 
   // Sort newest date first, and newest ID first
   let results = [...timeLogsList].filter(t => !isDeleted(t)).sort((a, b) => {
@@ -199,7 +202,7 @@ router.delete('/:id', async (req, res) => {
     }
     if (!found) return res.status(404).json({ error: 'Piecework log not found.' });
 
-    markDeleted(found);
+    await markDeleted(found);
     timeLogsList = timeLogsList.filter(t => t.id !== id);
     const original = initialDataModule.timeLogsList;
     if (Array.isArray(original)) {
