@@ -1,18 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, RefreshCw, Check, Sparkles, TrendingUp, Calculator, ShieldCheck, DollarSign, Clock, Globe } from 'lucide-react';
-import { getDailyGoldRates, saveDailyGoldRates, fetchLiveGoldRates, DEFAULT_GOLD_RATES, formatLKR } from '../utils/goldRates';
+import {
+  useGoldRates,
+  saveDailyGoldRates,
+  syncMarketRate,
+  buildRatesData,
+  getRateStatus,
+  DEFAULT_24K_SOVEREIGN,
+  formatLKR
+} from '../utils/goldRates';
 
 export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
-  const [ratesData, setRatesData] = useState(() => getDailyGoldRates());
+  const ratesData = useGoldRates();
+  const status = getRateStatus(ratesData); // 'manual-today' | 'manual-old' | 'default'
   const [isEditing, setIsEditing] = useState(false);
   const [fetchingLive, setFetchingLive] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
   const [calcGrams, setCalcGrams] = useState('8.0');
   const [calcPurity, setCalcPurity] = useState('Gold 22K');
 
-  // Edit form state for 22K & 24K Sovereign rates (Calibrated to 24K = 345,000)
-  const [edit24KSovereign, setEdit24KSovereign] = useState(() => ratesData.rates['Gold 24K']?.perSovereign || 345000);
+  // Edit form state for 24K / 22K Sovereign (8g) and 18K per-gram rates
+  const [edit24KSovereign, setEdit24KSovereign] = useState(() => ratesData.rates['Gold 24K']?.perSovereign || DEFAULT_24K_SOVEREIGN);
   const [edit22KSovereign, setEdit22KSovereign] = useState(() => ratesData.rates['Gold 22K']?.perSovereign || 316250);
   const [edit18KGram, setEdit18KGram] = useState(() => ratesData.rates['Gold 18K']?.perGram || 32343.75);
+
+  // Keep the form in sync with the shared rate (but never overwrite what is being typed)
+  useEffect(() => {
+    if (isEditing) return;
+    setEdit24KSovereign(ratesData.rates['Gold 24K']?.perSovereign || DEFAULT_24K_SOVEREIGN);
+    setEdit22KSovereign(ratesData.rates['Gold 22K']?.perSovereign || 316250);
+    setEdit18KGram(ratesData.rates['Gold 18K']?.perGram || 32343.75);
+  }, [ratesData, isEditing, isOpen]);
 
   if (!isOpen) return null;
 
@@ -26,80 +44,55 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
     }
   };
 
-  // Real-Time 1-Click Live Auto-Sync
+  // Read today's Sea Street market rate and use it on every device
   const handleRefreshLive = async () => {
     setFetchingLive(true);
+    setSaveMsg('');
     try {
-      const fresh = await fetchLiveGoldRates(true);
-      if (fresh) {
-        fresh.manualOverrideDate = null;
-        fresh.isAutoMarketFeed = true;
-        saveDailyGoldRates(fresh);
-        setRatesData(fresh);
-        setEdit22KSovereign(fresh.rates['Gold 22K']?.perSovereign || 316250);
-        setEdit24KSovereign(fresh.rates['Gold 24K']?.perSovereign || 345000);
-        setEdit18KGram(fresh.rates['Gold 18K']?.perGram || 32343.75);
-        setIsEditing(false);
-        if (onRatesChange) onRatesChange(fresh);
+      const r = await syncMarketRate({ force: true });
+      setIsEditing(false);
+      if (r.ok) {
+        const t = r.rates.rates;
+        setSaveMsg(`Market rate in use: 24K ${formatLKR(t['Gold 24K'].perSovereign)} • 22K ${formatLKR(t['Gold 22K'].perSovereign)} (per sovereign). Shows on every device.`);
+        if (onRatesChange) onRatesChange(r.rates);
+      } else {
+        setSaveMsg(r.message);
       }
-    } catch (e) {
-      console.error(e);
     } finally {
       setFetchingLive(false);
     }
   };
 
-  const handleSaveCustomRates = (e) => {
+  const handleSaveCustomRates = async (e) => {
     e.preventDefault();
-    const updated = JSON.parse(JSON.stringify(ratesData));
-    
-    // Update 24K
-    const s24k = parseFloat(edit24KSovereign) || 345000;
-    updated.rates['Gold 24K'].perSovereign = s24k;
-    updated.rates['Gold 24K'].perGram = parseFloat((s24k / 8).toFixed(2));
-
-    // Update 22K
-    const s22k = parseFloat(edit22KSovereign) || Math.round(s24k * (22 / 24));
-    updated.rates['Gold 22K'].perSovereign = s22k;
-    updated.rates['Gold 22K'].perGram = parseFloat((s22k / 8).toFixed(2));
-
-    // Update 18K
-    const g18k = parseFloat(edit18KGram) || parseFloat((s24k * (18 / 24) / 8).toFixed(2));
-    updated.rates['Gold 18K'].perGram = g18k;
-    updated.rates['Gold 18K'].perSovereign = Math.round(g18k * 8);
-
-    // Update 14K
-    const g14k = parseFloat((s24k * (14 / 24) / 8).toFixed(2));
-    if (updated.rates['Gold 14K']) {
-      updated.rates['Gold 14K'].perGram = g14k;
-      updated.rates['Gold 14K'].perSovereign = Math.round(g14k * 8);
+    const s24k = parseFloat(edit24KSovereign);
+    if (!s24k || s24k < 50000) {
+      setSaveMsg('Enter a valid 24K rate per sovereign (8g).');
+      return;
     }
-
-    const todayStr = new Date().toLocaleDateString('en-CA');
-    updated.updatedAt = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    updated.date = todayStr;
-    updated.manualOverrideDate = todayStr;
-    updated.isAutoMarketFeed = false;
-
-    saveDailyGoldRates(updated);
-    setRatesData(updated);
+    const updated = buildRatesData(s24k, {
+      sov22K: parseFloat(edit22KSovereign) || undefined,
+      gram18K: parseFloat(edit18KGram) || undefined,
+      spotUsd: ratesData.spotUsd,
+      usdToLkr: ratesData.usdToLkr,
+      platinumPerGram: ratesData.rates['Platinum 950']?.perGram,
+      silverPerGram: ratesData.rates['Silver 925']?.perGram
+    });
+    const savedOnServer = await saveDailyGoldRates(updated);
     setIsEditing(false);
+    setSaveMsg(savedOnServer
+      ? 'Saved. This rate now shows on every device.'
+      : 'Saved on this device only (server not reachable). Press Save again later to share it.');
     if (onRatesChange) onRatesChange(updated);
   };
 
+  // Put the form back to the standard 24K = 345,000 starting point (still needs Save)
   const handleResetToMarket = () => {
-    const fresh = JSON.parse(JSON.stringify(DEFAULT_GOLD_RATES));
-    fresh.updatedAt = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    fresh.date = new Date().toLocaleDateString('en-CA');
-    fresh.manualOverrideDate = null;
-    fresh.isAutoMarketFeed = true;
-    saveDailyGoldRates(fresh);
-    setRatesData(fresh);
-    setEdit22KSovereign(fresh.rates['Gold 22K'].perSovereign);
-    setEdit24KSovereign(fresh.rates['Gold 24K'].perSovereign);
-    setEdit18KGram(fresh.rates['Gold 18K'].perGram);
-    setIsEditing(false);
-    if (onRatesChange) onRatesChange(fresh);
+    setEdit24KSovereign(DEFAULT_24K_SOVEREIGN);
+    setEdit22KSovereign(Math.round(DEFAULT_24K_SOVEREIGN * (22 / 24)));
+    setEdit18KGram(parseFloat((DEFAULT_24K_SOVEREIGN * (18 / 24) / 8).toFixed(2)));
+    setIsEditing(true);
+    setSaveMsg('Standard 345,000 loaded. Press Save to use it.');
   };
 
   // Calculator calculation
@@ -157,9 +150,13 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
                 Updated at {ratesData.updatedAt}
               </span>
               <span>•</span>
-              <span style={{ color: ratesData.isAutoMarketFeed ? '#34d399' : '#fbbf24', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: ratesData.isAutoMarketFeed ? '#10b981' : '#f59e0b', boxShadow: `0 0 6px ${ratesData.isAutoMarketFeed ? '#10b981' : '#f59e0b'}`, display: 'inline-block' }} />
-                {ratesData.isAutoMarketFeed ? 'Real-Time Auto Feed (Zero Manual Entry)' : 'Manual Custom Rate Active'}
+              <span style={{ color: (status === 'manual-today' || status === 'auto') ? '#34d399' : '#fbbf24', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: (status === 'manual-today' || status === 'auto') ? '#10b981' : '#f59e0b', boxShadow: `0 0 6px ${(status === 'manual-today' || status === 'auto') ? '#10b981' : '#f59e0b'}`, display: 'inline-block' }} />
+                {status === 'auto' && `Auto Sea Street market rate${ratesData.sourceAsOf ? ` (market table: ${ratesData.sourceAsOf})` : ''} - same on all devices`}
+                {status === 'auto-old' && `Auto rate from ${ratesData.date} - market rate not readable today, please confirm the rate`}
+                {status === 'manual-today' && 'Rate typed by hand today (shared on all devices)'}
+                {status === 'manual-old' && `Old rate from ${ratesData.date} - please confirm today's rate`}
+                {status === 'default' && 'Standard rate - not set yet, please enter today\'s rate'}
               </span>
             </div>
           </div>
@@ -202,10 +199,10 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
             <Globe size={18} color="#34d399" />
             <div>
               <div style={{ fontSize: '12px', fontWeight: '800', color: '#6ee7b7' }}>
-                Automated Live Market Sync Active
+                Auto Sea Street market rate
               </div>
               <div style={{ fontSize: '11px', color: '#cbd5e1' }}>
-                Global Spot: <strong style={{ color: '#fff' }}>${ratesData.spotUsd || 2948}/oz</strong> • Central Forex: <strong style={{ color: '#fff' }}>Rs. {ratesData.usdToLkr || 298.50}/USD</strong> (Colombo Sea Street +7% Bullion Standard)
+                Read automatically every 30 minutes. A rate you type by hand today is used for today only; tomorrow the market rate takes over again.
               </div>
             </div>
           </div>
@@ -229,7 +226,7 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
             }}
           >
             <RefreshCw size={12} className={fetchingLive ? 'spin-icon' : ''} style={{ animation: fetchingLive ? 'spin 1s linear infinite' : 'none' }} />
-            <span>{fetchingLive ? 'Syncing Live...' : 'Refresh Live Feed'}</span>
+            <span>{fetchingLive ? 'Reading...' : 'Update market rate now'}</span>
           </button>
         </div>
 
@@ -390,6 +387,12 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
           </div>
         </div>
 
+        {saveMsg && (
+          <div style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#bae6fd', fontSize: '12px' }}>
+            {saveMsg}
+          </div>
+        )}
+
         {/* Custom Rate Edit Form (Collapsible) */}
         {isEditing ? (
           <form onSubmit={handleSaveCustomRates} style={{ background: 'rgba(15, 23, 42, 0.95)', border: '1.5px solid rgba(245, 158, 11, 0.4)', borderRadius: '14px', padding: '20px', marginBottom: '18px' }}>
@@ -458,7 +461,7 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
               style={{ padding: '7px 14px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#6ee7b7', fontSize: '11px', fontWeight: '700', cursor: fetchingLive ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
             >
               <RefreshCw size={12} style={{ animation: fetchingLive ? 'spin 1s linear infinite' : 'none' }} />
-              <span>{fetchingLive ? 'Fetching Live Rate...' : 'Auto-Sync Live Rate'}</span>
+              <span>{fetchingLive ? 'Reading...' : 'Update market rate now'}</span>
             </button>
             {!isEditing && (
               <button 
@@ -474,7 +477,7 @@ export default function GoldRateModal({ isOpen, onClose, onRatesChange }) {
               onClick={handleResetToMarket}
               style={{ padding: '7px 14px', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#94a3b8', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}
             >
-              <span>Reset to Standard</span>
+              <span>Use standard 345,000</span>
             </button>
           </div>
 
