@@ -27,6 +27,7 @@ import LiveFloorMonitor from './LiveFloorMonitor';
 import PrintableJobSlipModal from './PrintableJobSlipModal';
 import BatchPrintSlipsModal from './BatchPrintSlipsModal';
 import VisualDesignPickerModal from './VisualDesignPickerModal';
+import SearchableSelect from './SearchableSelect';
 import { 
   STANDARD_METALS, 
   getMetalScrapCeiling, 
@@ -120,6 +121,7 @@ export default function AllocationsView({
   const [dueDate, setDueDate] = useState('');
   const [useGoldOffset, setUseGoldOffset] = useState(false);
   const [isUrgent, setIsUrgent] = useState(false);
+  const [singleGoldAuto, setSingleGoldAuto] = useState(false);
 
   // Multi-Item / Multi-Order Dispatch State (each item has its own craftingMethod, goldIssuedGrams & dueDate)
   const [isSuiteDispatch, setIsSuiteDispatch] = useState(false);
@@ -130,6 +132,37 @@ export default function AllocationsView({
   { designCode: 'ERR-DRP-01', qty: 2, metalType: '', channel: '', channelName: '', craftingMethod: 'HANDMADE', goldIssuedGrams: '', dueDate: '', orderNo: '' }
 ]);
 
+  // Estimated metal weight (g) a design needs per piece -> auto-fills "Gold Issued"
+  const estIssueFor = (design, qtyN) => {
+    const w = parseFloat(design?.estimatedWeightGrams);
+    if (!(w > 0)) return '';
+    return String(Math.round(w * (parseInt(qtyN, 10) || 1) * 1000) / 1000);
+  };
+
+  // When a design is picked for a multi-item row: metal + estimated gold follow the design
+  const patchItemForDesign = (it, d) => {
+    const est = estIssueFor(d, it.qty);
+    const patch = {
+      designCode: d.code,
+      craftingMethod: d.craftingMethod || it.craftingMethod || 'HANDMADE',
+      metalType: d.metalType || it.metalType
+    };
+    if (est) { patch.goldIssuedGrams = est; patch.goldAuto = true; }
+    else if (it.goldAuto) { patch.goldIssuedGrams = ''; patch.goldAuto = false; }
+    return { ...it, ...patch };
+  };
+
+  // Single-design dispatch: metal, crafting method and estimated gold follow the design
+  const applySingleDesign = (d) => {
+    if (!d) return;
+    setDesignCode(d.code);
+    if (d.metalType) setMetalType(d.metalType);
+    if (d.craftingMethod) setCraftingMethodDispatch(d.craftingMethod);
+    const est = estIssueFor(d, qty);
+    if (est) { setGoldIssuedGrams(est); setSingleGoldAuto(true); }
+    else if (singleGoldAuto) { setGoldIssuedGrams(''); setSingleGoldAuto(false); }
+  };
+
   // Visual Design Picker Modal State
   const [visualPickerState, setVisualPickerState] = useState(null);
 
@@ -138,15 +171,9 @@ export default function AllocationsView({
     const { mode, itemIdx } = visualPickerState;
 
     if (mode === 'SINGLE_DISPATCH') {
-      setDesignCode(selectedDesign.code);
-      if (selectedDesign.metalType) setMetalType(selectedDesign.metalType);
-      if (selectedDesign.craftingMethod) setCraftingMethodDispatch(selectedDesign.craftingMethod);
+      applySingleDesign(selectedDesign);
     } else if (mode === 'SUITE_DISPATCH' && itemIdx !== null) {
-      setSuiteItems(prev => prev.map((it, i) => i === itemIdx ? {
-        ...it,
-        designCode: selectedDesign.code,
-        craftingMethod: selectedDesign.craftingMethod || it.craftingMethod || 'HANDMADE'
-      } : it));
+      setSuiteItems(prev => prev.map((it, i) => i === itemIdx ? patchItemForDesign(it, selectedDesign) : it));
     } else if (mode === 'SINGLE_EDIT') {
       const q = parseInt(editForm.qtyAllocated, 10) || 1;
       const smt = selectedDesign.totalSMT * q;
@@ -403,7 +430,7 @@ const handleSubmit = async (e) => {
       const itemChannel = it.channel || channel;
       const itemChannelName = it.channelName ||
         (it.channel && it.channel !== channel ? channelDefaults[itemChannel] : resolvedChannelName);
-      const itemMetal = it.metalType || metalType || 'Gold 22K';
+      const itemMetal = it.metalType || d?.metalType || metalType || 'Gold 22K';
 
       await onAddAllocation({
         craftsmanId: finalCraftsmanId,
@@ -476,11 +503,12 @@ const handleSubmit = async (e) => {
   setCustomAssumedHours('');
   setDispatchActualHours('');
   setGoldIssuedGrams('');
+  setSingleGoldAuto(false);
   setDispatchGoldReturned('');
   setDueDate('');
   setUseGoldOffset(false);
   setIsUrgent(false);
-  setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', dueDate: '', orderNo: '' })));
+  setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', goldAuto: false, dueDate: '', orderNo: '' })));
 };
   // Batch key: saved parentBatchOrder, else the order number without its trailing "-01/-02" part
 const getBatchKey = (a) => {
@@ -1620,17 +1648,12 @@ const handlePrintBatchOf = (alloc) => {
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
                     Select Craftsman (63 Benches)
                   </label>
-                  <select 
-                    style={{ width: '100%' }} 
-                    value={craftsmanId} 
-                    onChange={(e) => setCraftsmanId(e.target.value)}
-                  >
-                    {(craftsmen || []).map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.id} - {c.name} ({c.skillTier})
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableSelect
+                    options={(craftsmen || []).map(c => ({ value: c.id, label: `${c.id} - ${c.name} (${c.skillTier})` }))}
+                    value={craftsmanId}
+                    onChange={(v) => setCraftsmanId(v)}
+                    placeholder="Search craftsman by name or ID..."
+                  />
                 </div>
 
                 <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
@@ -1719,6 +1742,14 @@ const handlePrintBatchOf = (alloc) => {
                       <option value="__CUSTOM__">+ Custom Metal / Other Alloy...</option>
                     </select>
                   )}
+                  {selectedDesign?.metalType && metalType !== selectedDesign.metalType && (
+                    <div style={{ marginTop: '4px', fontSize: '10.5px', color: '#fca5a5', lineHeight: 1.4 }}>
+                      ⚠️ This design is <strong>{selectedDesign.metalType}</strong> but the metal is set to <strong>{metalType}</strong>.{' '}
+                      <button type="button" onClick={() => setMetalType(selectedDesign.metalType)} style={{ background: 'transparent', border: 'none', color: '#38bdf8', cursor: 'pointer', fontWeight: 'bold', fontSize: '10.5px', padding: 0 }}>
+                        Use {selectedDesign.metalType}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1798,10 +1829,8 @@ const handlePrintBatchOf = (alloc) => {
                           value={designCode} 
                           onChange={(e) => {
                             const code = e.target.value;
-                            setDesignCode(code);
                             const d = (designs || []).find(item => item.code === code);
-                            if (d && d.metalType) setMetalType(d.metalType);
-                            if (d && d.craftingMethod) setCraftingMethodDispatch(d.craftingMethod);
+                            if (d) applySingleDesign(d); else setDesignCode(code);
                           }}
                         >
                           {(designs || []).map(d => (
@@ -1875,8 +1904,13 @@ const handlePrintBatchOf = (alloc) => {
                         style={{ width: '100%', textAlign: 'center', fontWeight: 'bold', padding: '6px 4px' }}
                         value={qty} 
                         onChange={(e) => {
-                          setQty(parseInt(e.target.value, 10) || 1);
+                          const newQ = parseInt(e.target.value, 10) || 1;
+                          setQty(newQ);
                           setCustomAssumedHours('');
+                          if (singleGoldAuto) {
+                            const est = estIssueFor(selectedDesign, newQ);
+                            if (est) setGoldIssuedGrams(est);
+                          }
                         }} 
                       />
                     </div>
@@ -2030,11 +2064,9 @@ const handlePrintBatchOf = (alloc) => {
               onChange={(e) => {
                 const newCode = e.target.value;
                 const selectedD = (designs || []).find(ds => ds.code === newCode);
-                setSuiteItems(prev => prev.map((it, i) => i === idx ? {
-                  ...it,
-                  designCode: newCode,
-                  craftingMethod: selectedD?.craftingMethod || it.craftingMethod || 'HANDMADE'
-                } : it));
+                setSuiteItems(prev => prev.map((it, i) => i === idx
+                  ? (selectedD ? patchItemForDesign(it, selectedD) : { ...it, designCode: newCode })
+                  : it));
               }}
             >
               {(designs || []).map(ds => (
@@ -2101,7 +2133,12 @@ const handlePrintBatchOf = (alloc) => {
                 value={item.qty}
                 onChange={(e) => {
                   const newQty = parseInt(e.target.value, 10) || 1;
-                  setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, qty: newQty } : it));
+                  setSuiteItems(prev => prev.map((it, i) => {
+                    if (i !== idx) return it;
+                    const d = (designs || []).find(ds => ds.code === it.designCode);
+                    const est = it.goldAuto ? estIssueFor(d, newQty) : '';
+                    return est ? { ...it, qty: newQty, goldIssuedGrams: est } : { ...it, qty: newQty };
+                  }));
                 }}
                 style={{
                   width: '54px',
@@ -2285,7 +2322,7 @@ const handlePrintBatchOf = (alloc) => {
           <label style={lblStyle}>🥇 Precious Metal / Karat</label>
           <select
             style={{ ...fieldStyle, color: '#fef08a' }}
-            value={item.metalType || metalType}
+            value={item.metalType || (designs || []).find(ds => ds.code === item.designCode)?.metalType || metalType}
             onChange={(e) => setField({ metalType: e.target.value })}
           >
             <optgroup label="🟡 High Karat Traditional Gold">
@@ -2320,6 +2357,19 @@ const handlePrintBatchOf = (alloc) => {
               </optgroup>
             )}
           </select>
+          {(() => {
+            const dm = (designs || []).find(ds => ds.code === item.designCode)?.metalType;
+            const eff = item.metalType || dm || metalType;
+            if (!dm || eff === dm) return null;
+            return (
+              <div style={{ marginTop: '4px', fontSize: '10.5px', color: '#fca5a5', lineHeight: 1.4 }}>
+                ⚠️ This design is <strong>{dm}</strong> but the metal is set to <strong>{eff}</strong>.{' '}
+                <button type="button" onClick={() => setField({ metalType: dm })} style={{ background: 'transparent', border: 'none', color: '#38bdf8', cursor: 'pointer', fontWeight: 'bold', fontSize: '10.5px', padding: 0 }}>
+                  Use {dm}
+                </button>
+              </div>
+            );
+          })()}
         </div>
       </div>
     );
@@ -2338,11 +2388,14 @@ const handlePrintBatchOf = (alloc) => {
       <input
         type="number"
         step="0.01"
-        placeholder="e.g. 12.50"
+        placeholder={(() => {
+          const dEst = estIssueFor((designs || []).find(ds => ds.code === item.designCode), item.qty);
+          return dEst ? `Est. ${dEst}g` : 'e.g. 12.50';
+        })()}
         value={item.goldIssuedGrams || ''}
         onChange={(e) => {
           const val = e.target.value;
-          setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val } : it));
+          setSuiteItems(prev => prev.map((it, i) => i === idx ? { ...it, goldIssuedGrams: val, goldAuto: false } : it));
         }}
         style={{
           flex: 1,
@@ -2464,10 +2517,10 @@ const handlePrintBatchOf = (alloc) => {
                     <input 
                       type="number" 
                       step="0.01" 
-                      placeholder={`e.g. 32.50 g of ${metalType}`} 
+                      placeholder={estIssueFor(selectedDesign, qty) ? `Estimated ${estIssueFor(selectedDesign, qty)} g` : `e.g. 32.50 g of ${metalType}`} 
                       style={{ width: '100%' }}
                       value={goldIssuedGrams}
-                      onChange={(e) => setGoldIssuedGrams(e.target.value)}
+                      onChange={(e) => { setGoldIssuedGrams(e.target.value); setSingleGoldAuto(false); }}
                     />
                   </div>
 
@@ -2781,17 +2834,12 @@ const handlePrintBatchOf = (alloc) => {
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '4px' }}>
                     Craftsman
                   </label>
-                  <select 
-                    style={{ width: '100%' }}
+                  <SearchableSelect
+                    options={(craftsmen || []).map(c => ({ value: c.id, label: `${c.id} - ${c.name}` }))}
                     value={editForm.craftsmanId}
-                    onChange={(e) => setEditForm({ ...editForm, craftsmanId: e.target.value })}
-                  >
-                    {craftsmen.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.id} - {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setEditForm({ ...editForm, craftsmanId: v })}
+                    placeholder="Search craftsman by name or ID..."
+                  />
                 </div>
 
                 <div>
