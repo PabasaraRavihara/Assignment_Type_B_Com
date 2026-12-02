@@ -415,6 +415,71 @@ export const computeCraftsmanSchedules = (allocations = []) => {
 /**
  * Working minutes (breaks excluded) a scheduled order has been worked so far in its current session.
  */
+
+/**
+ * Real working minutes between two moments.
+ * Skips: plant breaks (tea/lunch/...), off-shift time (before 07:00 and after 20:00 unless night OT worked)
+ * and optionally minutes the bench was manually paused.
+ */
+export const countWorkingMinutesBetween = (startDate, startMin, endDate, endMin, includeNight = false) => {
+  if (!startDate || !endDate) return 0;
+  const SHIFT_START = 7 * 60;
+  const SHIFT_END = includeNight ? 24 * 60 : 20 * 60;
+  let date = startDate;
+  let m = Math.max(0, startMin || 0);
+  let total = 0;
+  let guard = 0;
+  while ((date < endDate || (date === endDate && m < endMin)) && guard < 20 * 1440) {
+    const dayLimit = date === endDate ? endMin : 24 * 60;
+    for (; m < dayLimit; m++) {
+      if (m >= SHIFT_START && m < SHIFT_END && !FACTORY_BREAKS.some(b => m >= b.start && m < b.end)) total += 1;
+      guard += 1;
+    }
+    if (date === endDate) break;
+    date = addDaysToDateStr(date, 1);
+    m = 0;
+  }
+  return total;
+};
+
+/**
+ * Auto "Actual Hours Taken" for an order being completed right now.
+ * = working minutes from when the bench really started (given/resume time) until now
+ *   - minutes manually paused + minutes worked before an urgent-pause.
+ */
+export const computeActualWorkedMinutes = (order, nowDate = new Date(), includeNight = false) => {
+  if (!order) return { workedMins: 0, breakMins: 0, offMins: 0, wallMins: 0 };
+  const pad = (n) => String(n).padStart(2, '0');
+  const endDate = `${nowDate.getFullYear()}-${pad(nowDate.getMonth() + 1)}-${pad(nowDate.getDate())}`;
+  const endMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const startDate = order.benchStartDate || order.date || endDate;
+  const startMin = order.benchStartMin !== undefined ? order.benchStartMin : (order.startMinutes ?? 435);
+  const raw = countWorkingMinutesBetween(startDate, startMin, endDate, endMin, includeNight);
+  const manualPaused = parseFloat(order.manualPausedWorkMins) || 0;
+  const priorWorked = order.pausedWorkedMins && order.resumeAtDate ? (parseFloat(order.pausedWorkedMins) || 0) : 0;
+  const workedMins = Math.max(0, raw - manualPaused + priorWorked);
+
+  // For the info line: wall clock vs. what was removed
+  let wallMins = 0;
+  if (startDate === endDate) wallMins = Math.max(0, endMin - startMin);
+  else wallMins = Math.max(0, (24 * 60 - startMin) + endMin + Math.max(0, diffDaysBetween(startDate, endDate) - 1) * 1440);
+  let breakMins = 0;
+  {
+    let d = startDate, m = startMin, g = 0;
+    while ((d < endDate || (d === endDate && m < endMin)) && g < 20 * 1440) {
+      const lim = d === endDate ? endMin : 1440;
+      for (; m < lim; m++) {
+        if (m >= 7 * 60 && m < (includeNight ? 1440 : 20 * 60) && FACTORY_BREAKS.some(b => m >= b.start && m < b.end)) breakMins += 1;
+        g += 1;
+      }
+      if (d === endDate) break;
+      d = addDaysToDateStr(d, 1); m = 0;
+    }
+  }
+  const offMins = Math.max(0, wallMins - raw - breakMins);
+  return { workedMins, breakMins, offMins, wallMins, manualPaused, startDate, startMin };
+};
+
 export const getElapsedWorkMinutesNow = (meta) => {
   if (!meta) return 0;
   const nowInfo = getLocalNow();
