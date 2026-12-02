@@ -129,6 +129,8 @@ export default function App() {
     } catch (e) {}
     return [];
   });
+  // Gold returned to workshop / transferred between craftsmen (shown in the Gold Ledger)
+  const [goldTransactions, setGoldTransactions] = useState([]);
   const [allocations, setAllocations] = useState(() => {
     try {
       const saved = localStorage.getItem('ashadi_cached_allocations');
@@ -260,10 +262,15 @@ export default function App() {
         api.get('/designs'),
         api.get('/allocations'),
         api.get('/timelogs'),
-        api.get('/client-shops')
+        api.get('/client-shops'),
+        api.get('/gold/transactions')
       ]);
 
-      const [metricsRes, craftsRes, leavesRes, designsRes, allocRes, logsRes, shopsRes] = results;
+      const [metricsRes, craftsRes, leavesRes, designsRes, allocRes, logsRes, shopsRes, goldTxRes] = results;
+
+      if (goldTxRes && goldTxRes.status === 'fulfilled' && goldTxRes.value?.data) {
+        setGoldTransactions(goldTxRes.value.data.transactions || []);
+      }
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
         setMetrics(metricsRes.value.data);
@@ -799,6 +806,27 @@ export default function App() {
     }
   };
 
+  // Return unreturned gold to the workshop, or transfer it to another craftsman
+  const handleAddGoldTx = async (payload) => {
+    try {
+      const res = await api.post('/gold/transactions', payload);
+      if (res.data) setGoldTransactions(prev => [...prev, res.data]);
+      return { ok: true, tx: res.data };
+    } catch (err) {
+      return { ok: false, error: err?.response?.data?.error || err.message || 'Could not save gold entry.' };
+    }
+  };
+
+  const handleDeleteGoldTx = async (txId) => {
+    try {
+      await api.delete(`/gold/transactions/${encodeURIComponent(txId)}`);
+      setGoldTransactions(prev => prev.filter(t => t.id !== txId));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.response?.data?.error || err.message || 'Could not delete gold entry.' };
+    }
+  };
+
   const handleDeleteAllocation = async (allocId) => {
     try {
       await api.delete(`/allocations/${allocId}`);
@@ -1021,12 +1049,16 @@ export default function App() {
               onAddClientShop={handleAddClientShop}
               onUpdateClientShop={handleUpdateClientShop}
               onDeleteClientShop={handleDeleteClientShop}
+              goldTransactions={goldTransactions}
             />
           )}
           {activeTab === 'goldledger' && (
             <GoldLedgerView
               allocations={allocations}
               craftsmen={craftsmen}
+              goldTransactions={goldTransactions}
+              onAddGoldTx={handleAddGoldTx}
+              onDeleteGoldTx={handleDeleteGoldTx}
             />
           )}
           {activeTab === 'benchtimeline' && (
