@@ -2761,4 +2761,36 @@
     display: none !important;
   }
 }
+/* ===== NAVBAR: show ALL tabs, wrap to a second row instead of hiding/scrolling ===== */
+.top-nav-inner {
+  flex-wrap: wrap !important;
+}
+
+.nav-pills-carousel-wrap {
+  order: 3 !important;
+  flex: 0 0 100% !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: visible !important;
+  justify-content: flex-start !important;
+}
+
+/* arrows no longer needed */
+.nav-carousel-arrow {
+  display: none !important;
+}
+
+.nav-pills-bar {
+  flex-wrap: wrap !important;
+  overflow: visible !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  border-radius: 16px !important;
+  padding: 4px 6px !important;
+  gap: 4px 6px !important;
+}
+
+.nav-pill-btn {
+  flex-shrink: 0 !important;
+}
 
