@@ -1,10 +1,12 @@
-// Reads today's Colombo Sea Street gold rate (per SOVEREIGN = 8 g) from a public rate page.
-// NOTE: although the page says "/g", these figures are per sovereign (8 g).
-// Change the source with GOLD_RATE_SOURCE_URL / GOLD_RATE_HISTORY_URL environment variables.
+// Reads today's Colombo gold rate (per SOVEREIGN = 8 g) from public rate pages.
+// Primary: devijewellers.lk (22K + 24K). Backup: voguejewellers.com (22K only, 24K is derived).
+// NOTE: although the pages say "/g", these figures are per sovereign (8 g).
+// Override sources with GOLD_RATE_SOURCE_URL / GOLD_RATE_HISTORY_URL / GOLD_RATE_BACKUP_URL.
 const https = require('https');
 
 const HOME_URL = process.env.GOLD_RATE_SOURCE_URL || 'https://devijewellers.lk/';
 const HISTORY_URL = process.env.GOLD_RATE_HISTORY_URL || 'https://devijewellers.lk/gold-rate/';
+const BACKUP_URL = process.env.GOLD_RATE_BACKUP_URL || 'https://www.voguejewellers.com/today-gold-rate/';
 const CACHE_MS = 10 * 60 * 1000;
 const FAIL_BACKOFF_MS = 2 * 60 * 1000;
 
@@ -52,7 +54,16 @@ const toText = (html) =>
 
 const num = (s) => parseFloat(String(s).replace(/,/g, ''));
 
-/** Pure parser (exported for testing). Returns { sov24K, sov22K } or throws. */
+const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const toIso = (y, monIdx, d) => `${y}-${String(monIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+const checkRange = (sov22K, sov24K, label) => {
+  if (!(sov24K >= 100000 && sov24K <= 1500000)) throw new Error(`${label}: 24K value out of range: ${sov24K}`);
+  const ratio = sov22K / sov24K;
+  if (!(ratio >= 0.88 && ratio <= 0.95)) throw new Error(`${label}: 22K/24K ratio looks wrong: ${ratio.toFixed(3)}`);
+};
+
+/** Devi parser (exported for testing). Returns { sov24K, sov22K } or throws. */
 const parseRates = (html) => {
   const text = toText(html);
   const m22 = text.match(/Gold\s*\(?\s*22\s*KT?\s*\)?\s*-?\s*([\d,]+(?:\.\d+)?)\s*LKR/i);
@@ -60,19 +71,55 @@ const parseRates = (html) => {
   if (!m22 || !m24) throw new Error('Rate text not found on the page (layout may have changed)');
   const sov22K = num(m22[1]);
   const sov24K = num(m24[1]);
-  if (!(sov24K >= 100000 && sov24K <= 1500000)) throw new Error(`24K value out of range: ${sov24K}`);
-  const ratio = sov22K / sov24K;
-  if (!(ratio >= 0.88 && ratio <= 0.95)) throw new Error(`22K/24K ratio looks wrong: ${ratio.toFixed(3)}`);
+  checkRange(sov22K, sov24K, 'Devi');
   return { sov24K, sov22K };
 };
 
-/** Newest date in the page's history table, e.g. "Nov 30, 2026" -> "2026-11-30" (best effort). */
+/**
+ * Vogue parser (backup). The page only publishes 22K, so 24K is derived (22K * 999 / 916).
+ * Uses the newest row of the dated history table, e.g. "01 December 2026 Rs.318,500.00".
+ * Returns { sov24K, sov22K, asOf } or throws.
+ */
+const parseVogue = (html) => {
+  const text = toText(html);
+  const row = text.match(
+    /\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\s+Rs\.?\s*([\d,]+(?:\.\d+)?)/i
+  );
+  let sov22K;
+  let asOf = null;
+  if (row) {
+    sov22K = num(row[4]);
+    const mi = MONTHS.indexOf(row[2].slice(0, 3).toLowerCase());
+    if (mi >= 0) asOf = toIso(row[3], mi, row[1]);
+  } else {
+    const top = text.match(/22\s*K\s*Gold[^R]{0,60}Rs\.?\s*([\d,]+(?:\.\d+)?)/i);
+    if (!top) throw new Error('Vogue: rate text not found');
+    sov22K = num(top[1]);
+  }
+  const sov24K = Math.round((sov22K * 999) / 916);
+  checkRange(sov22K, sov24K, 'Vogue');
+  return { sov24K, sov22K, asOf };
+};
+
+/** Newest date in Devi's history table, e.g. "Nov 30, 2026" -> "2026-11-30" (best effort). */
 const parseLatestDate = (html) => {
   const text = toText(html);
   const m = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),\s+(\d{4})\b/);
   if (!m) return null;
-  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[1]) + 1;
-  return `${m[3]}-${String(mon).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
+  const mon = MONTHS.indexOf(m[1].toLowerCase());
+  return toIso(m[3], mon, m[2]);
+};
+
+const fetchFromDevi = async () => {
+  const { sov24K, sov22K } = parseRates(await getText(HOME_URL));
+  let asOf = null;
+  try { asOf = parseLatestDate(await getText(HISTORY_URL)); } catch (e) { /* optional */ }
+  return { sov24K, sov22K, asOf, source: 'devi' };
+};
+
+const fetchFromVogue = async () => {
+  const { sov24K, sov22K, asOf } = parseVogue(await getText(BACKUP_URL));
+  return { sov24K, sov22K, asOf, source: 'vogue', derived24K: true };
 };
 
 const getMarketRate = async () => {
@@ -84,11 +131,17 @@ const getMarketRate = async () => {
   }
 
   try {
-    const home = await getText(HOME_URL);
-    const { sov24K, sov22K } = parseRates(home);
-    let asOf = null;
-    try { asOf = parseLatestDate(await getText(HISTORY_URL)); } catch (e) { /* optional */ }
-    const value = { sov24K, sov22K, asOf, fetchedAt: new Date().toISOString() };
+    let data;
+    try {
+      data = await fetchFromDevi();
+    } catch (e1) {
+      try {
+        data = await fetchFromVogue();
+      } catch (e2) {
+        throw new Error(`Devi: ${e1.message} | Vogue: ${e2.message}`);
+      }
+    }
+    const value = { ...data, fetchedAt: new Date().toISOString() };
     cache = { at: Date.now(), value };
     lastFail = null;
     return value;
@@ -99,4 +152,4 @@ const getMarketRate = async () => {
   }
 };
 
-module.exports = { getMarketRate, parseRates, parseLatestDate };
+module.exports = { getMarketRate, parseRates, parseVogue, parseLatestDate };
