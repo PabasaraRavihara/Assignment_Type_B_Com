@@ -13,7 +13,7 @@ const metalCeiling = (metal) => {
 
 const isDone = o => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
 
-function computeHoldings(allocations = []) {
+function computeHoldings(allocations = [], goldTx = []) {
   const map = new Map();
   const get = (o) => {
     const k = String(o.craftsmanId || 'BENCH').toUpperCase();
@@ -52,8 +52,28 @@ function computeHoldings(allocations = []) {
     }
   }
 
+  // Gold RECEIVED from another craftsman counts as gold in the receiver's hand (not tied to any of his orders)
+  for (const t of goldTx || []) {
+    if (t.type !== 'TRANSFER' || !t.toCraftsmanId) continue;
+    const grams = parseFloat(t.grams) || 0;
+    if (grams <= 0) continue;
+    const metal = t.metalType || 'Gold 22K';
+    const e = get({ craftsmanId: t.toCraftsmanId, craftsmanName: t.toCraftsmanName });
+    const key = `${String(t.toCraftsmanId).toUpperCase()}|${metal}`;
+    if (!pastByKey.has(key)) pastByKey.set(key, []);
+    pastByKey.get(key).push({ e, metal, entry: { id: t.id, workOrder: `From ${t.fromCraftsmanName || t.fromCraftsmanId}`, date: t.date, metalType: metal, issuedGrams: 0, unsettledGrams: r3(grams), reason: 'Received from Transfer' } });
+  }
+  // Gold HANDED OUT (returned to workshop or given to someone else) leaves the craftsman's hand, same as an offset
+  const outByKey = new Map();
+  for (const t of goldTx || []) {
+    const grams = parseFloat(t.grams) || 0;
+    if (grams <= 0 || !t.fromCraftsmanId) continue;
+    const k = `${String(t.fromCraftsmanId).toUpperCase()}|${t.metalType || 'Gold 22K'}`;
+    outByKey.set(k, (outByKey.get(k) || 0) + grams);
+  }
+
   for (const [key, list] of pastByKey) {
-    let pool = offsetByKey.get(key) || 0;
+    let pool = (offsetByKey.get(key) || 0) + (outByKey.get(key) || 0);
     list.sort((a, b) => String(a.entry.date).localeCompare(String(b.entry.date)));
     for (const { e, metal, entry } of list) {
       const used = Math.min(pool, entry.unsettledGrams);
@@ -73,8 +93,8 @@ function computeHoldings(allocations = []) {
     .sort((a, b) => b.unsettledPastGrams - a.unsettledPastGrams);
 }
 
-function checkClearance(allocations, { craftsmanId, metalType = 'Gold 22K', goldIssuedGrams = 0, goldOffsetGrams = 0 }) {
-  const h = computeHoldings(allocations).find(x => String(x.craftsmanId).toUpperCase() === String(craftsmanId).toUpperCase());
+function checkClearance(allocations, { craftsmanId, metalType = 'Gold 22K', goldIssuedGrams = 0, goldOffsetGrams = 0 }, goldTx = []) {
+  const h = computeHoldings(allocations, goldTx).find(x => String(x.craftsmanId).toUpperCase() === String(craftsmanId).toUpperCase());
   const unsettled = h ? r3(h.unsettledOrders.filter(o => o.metalType === metalType).reduce((s, o) => s + o.unsettledGrams, 0)) : 0;
   const offset = parseFloat(goldOffsetGrams) || 0;
   const issued = parseFloat(goldIssuedGrams) || 0;
