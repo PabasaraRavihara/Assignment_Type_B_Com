@@ -1818,7 +1818,7 @@ const handlePrintBatchOf = (alloc) => {
                   padding: '12px',
                   marginBottom: '14px'
                 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1.15fr 0.75fr', gap: '10px', alignItems: 'end' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '10px', alignItems: 'end' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
                         Jewellery Design
@@ -1872,48 +1872,6 @@ const handlePrintBatchOf = (alloc) => {
                       </div>
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 'bold', color: '#fef08a', marginBottom: '6px', whiteSpace: 'nowrap' }}>
-                        Manufacturing Route
-                      </label>
-                      <select 
-                        style={{ 
-                          width: '100%', 
-                          fontWeight: 'bold',
-                          fontSize: '12px',
-                          color: craftingMethodDispatch === 'CASTING' ? '#fb923c' : craftingMethodDispatch === 'CNC_LASER' ? '#38bdf8' : '#fbbf24',
-                          background: '#0a0f1d'
-                        }} 
-                        value={craftingMethodDispatch} 
-                        onChange={(e) => setCraftingMethodDispatch(e.target.value)}
-                      >
-                        <option value="HANDMADE">🔨 Fully Handmade</option>
-                        <option value="CASTING">🔥 Casting ➔ Bench</option>
-                        <option value="CNC_LASER">⚡ CNC / Laser ➔ Bench</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px', whiteSpace: 'nowrap' }}>
-                        Target Qty (Pcs)
-                      </label>
-                      <input 
-                        type="number" 
-                        min="1" 
-                        max="50" 
-                        style={{ width: '100%', textAlign: 'center', fontWeight: 'bold', padding: '6px 4px' }}
-                        value={qty} 
-                        onChange={(e) => {
-                          const newQ = parseInt(e.target.value, 10) || 1;
-                          setQty(newQ);
-                          setCustomAssumedHours('');
-                          if (singleGoldAuto) {
-                            const est = estIssueFor(selectedDesign, newQ);
-                            if (est) setGoldIssuedGrams(est);
-                          }
-                        }} 
-                      />
-                    </div>
                   </div>
 
                   {selectedDesign && (
@@ -1962,6 +1920,52 @@ const handlePrintBatchOf = (alloc) => {
                       </span>
                     </div>
                   )}
+
+                  {/* Route + Quantity row (kept inside the card, never overflows) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr)', gap: '12px', marginTop: '12px', alignItems: 'end' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 'bold', color: '#fef08a', marginBottom: '6px', whiteSpace: 'nowrap' }}>
+                        Manufacturing Route
+                      </label>
+                      <select 
+                        style={{ 
+                          width: '100%', 
+                          fontWeight: 'bold',
+                          fontSize: '12px',
+                          color: craftingMethodDispatch === 'CASTING' ? '#fb923c' : craftingMethodDispatch === 'CNC_LASER' ? '#38bdf8' : '#fbbf24',
+                          background: '#0a0f1d'
+                        }} 
+                        value={craftingMethodDispatch} 
+                        onChange={(e) => setCraftingMethodDispatch(e.target.value)}
+                      >
+                        <option value="HANDMADE">🔨 Fully Handmade</option>
+                        <option value="CASTING">🔥 Casting ➔ Bench</option>
+                        <option value="CNC_LASER">⚡ CNC / Laser ➔ Bench</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px', whiteSpace: 'nowrap' }}>
+                        Target Qty (Pcs)
+                      </label>
+                      <input 
+                        type="number" 
+                        min="1" 
+                        max="50" 
+                        style={{ width: '100%', textAlign: 'center', fontWeight: 'bold', padding: '6px 4px' }}
+                        value={qty} 
+                        onChange={(e) => {
+                          const newQ = parseInt(e.target.value, 10) || 1;
+                          setQty(newQ);
+                          setCustomAssumedHours('');
+                          if (singleGoldAuto) {
+                            const est = estIssueFor(selectedDesign, newQ);
+                            if (est) setGoldIssuedGrams(est);
+                          }
+                        }} 
+                      />
+                    </div>
+                  </div>
                 </div>
               ) : (
                 /* Multi-Item / Multi-Order Dispatch Repeater (Per-Item Route, Gold Issued g & Individual Due Date) */
