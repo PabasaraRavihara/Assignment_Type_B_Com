@@ -56,7 +56,8 @@ export default function AllocationsView({
   onClearAllAllocations,
   onAddClientShop,
   onUpdateClientShop,
-  onDeleteClientShop
+  onDeleteClientShop,
+  goldTransactions = []
 }) {
   const [showModal, setShowModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
@@ -119,7 +120,8 @@ export default function AllocationsView({
   const [goldIssuedGrams, setGoldIssuedGrams] = useState('');
   const [dispatchGoldReturned, setDispatchGoldReturned] = useState('');
   const [dueDate, setDueDate] = useState('');
-  const [useGoldOffset, setUseGoldOffset] = useState(false);
+  // Gold the craftsman still holds is used on his new orders automatically (can be untick per order)
+  const [useGoldOffset, setUseGoldOffset] = useState(true);
   const [isUrgent, setIsUrgent] = useState(false);
   const [singleGoldAuto, setSingleGoldAuto] = useState(false);
 
@@ -303,11 +305,11 @@ const handleSubmit = async (e) => {
   const assumed = customAssumedHours ? parseFloat(customAssumedHours) : calculatedAssumedHours;
 
   // Safely resolve craftsman's active bench gold balance
-  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+  const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen, goldTransactions);
   const craftsmanHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (finalCraftsmanId || '').toUpperCase());
     // Only OLD unsettled gold can be offset (never gold of a job still running on the bench)
   const heldGrams = parseFloat(((craftsmanHold?.unsettledOrders || [])
-    .filter(o => o.reason === 'Unreturned Scrap / Excess Gold' && (!metalType || o.metalType === metalType))
+      .filter(o => o.reason !== 'Active Bench Order' && (!metalType || o.metalType === metalType))
     .reduce((s, o) => s + o.unsettledGrams, 0)).toFixed(3));
   const appliedOffsetGrams = useGoldOffset ? heldGrams : 0;
 
@@ -477,9 +479,10 @@ const handleSubmit = async (e) => {
       assumedHours: assumed,
       actualHours: dispatchActualHours ? parseFloat(dispatchActualHours) : null,
       goldIssuedGrams: goldIssuedGrams ? parseFloat(goldIssuedGrams) : null,
-      goldOffsetGrams: appliedOffsetGrams,
+      // never use more of his held gold than this order needs; the rest stays in his hand for later orders
+      goldOffsetGrams: Math.min(appliedOffsetGrams, parseFloat(goldIssuedGrams) || 0),
       netGoldIssuedGrams: goldIssuedGrams
-        ? Math.max(0, parseFloat((parseFloat(goldIssuedGrams) - appliedOffsetGrams).toFixed(2)))
+        ? Math.max(0, parseFloat((parseFloat(goldIssuedGrams) - Math.min(appliedOffsetGrams, parseFloat(goldIssuedGrams) || 0)).toFixed(3)))
         : null,
       goldReturnedGrams: dispatchGoldReturned ? parseFloat(dispatchGoldReturned) : null,
       channel,
@@ -506,7 +509,7 @@ const handleSubmit = async (e) => {
   setSingleGoldAuto(false);
   setDispatchGoldReturned('');
   setDueDate('');
-  setUseGoldOffset(false);
+  setUseGoldOffset(true);
   setIsUrgent(false);
   setSuiteItems(prev => prev.map(it => ({ ...it, goldIssuedGrams: '', goldAuto: false, dueDate: '', orderNo: '' })));
 };
@@ -988,6 +991,7 @@ const handlePrintBatchOf = (alloc) => {
           onAddAllocation={onAddAllocation}
           onOpenEditModal={handleOpenEditModal}
           onOpenCarryModal={handleOpenCarryModal}
+          goldTransactions={goldTransactions}
         />
       ) : (
         <>
@@ -2546,9 +2550,9 @@ const handlePrintBatchOf = (alloc) => {
 
               {/* Craftsman Bench Gold Holding & Auto-Offset Guard */}
               {(() => {
-                const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen);
+                const allHoldings = computeCraftsmanGoldHoldings(allocations, craftsmen, goldTransactions);
                 const cHold = allHoldings.find(h => (h.craftsmanId || '').toUpperCase() === (craftsmanId || '').toUpperCase());
-                               const heldOrders = (cHold?.unsettledOrders || []).filter(o => o.reason === 'Unreturned Scrap / Excess Gold' && (!metalType || o.metalType === metalType));
+                               const heldOrders = (cHold?.unsettledOrders || []).filter(o => o.reason !== 'Active Bench Order' && (!metalType || o.metalType === metalType));
                 const totalHeldGrams = parseFloat(heldOrders.reduce((s, o) => s + o.unsettledGrams, 0).toFixed(3));
                 const issuedNum = isSuiteDispatch ? suiteTotalGold : (parseFloat(goldIssuedGrams) || 0);
                 const offsetGrams = useGoldOffset ? Math.min(issuedNum || totalHeldGrams, totalHeldGrams) : 0;
@@ -2576,7 +2580,7 @@ const handlePrintBatchOf = (alloc) => {
                     </div>
 
                     <div style={{ fontSize: '11px', color: '#cbd5e1', marginBottom: '8px', lineHeight: '1.4' }}>
-                      This craftsman currently holds <strong>{totalHeldGrams}g</strong> of unreturned {metalType} on the bench
+                      This craftsman currently holds <strong>{totalHeldGrams}g</strong> of unreturned {metalType} that is not on a running order
                       {heldOrders.length > 0 && ` (${heldOrders.map(h => `${h.workOrder}: ${h.unsettledGrams}g`).join(', ')})`}.
                     </div>
 
@@ -2597,7 +2601,7 @@ const handlePrintBatchOf = (alloc) => {
                         style={{ width: '15px', height: '15px', accentColor: '#10b981' }}
                       />
                       <span style={{ color: useGoldOffset ? '#34d399' : '#fef08a', fontWeight: 'bold', fontSize: '11.5px' }}>
-                        Auto-Offset Bench Gold (-{totalHeldGrams}g)
+                        Use his held gold on this order (-{totalHeldGrams}g)
                         {issuedNum > 0 && ` ➔ Issue only ${netVaultIssue}g net from Vault`}
                       </span>
                     </label>
