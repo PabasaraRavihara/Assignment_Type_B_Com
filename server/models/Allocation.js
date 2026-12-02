@@ -66,4 +66,4 @@ const allocationSchema = new mongoose.Schema({
   items: { type: Array, default: [] }
 }, { timestamps: true });
 
-module.exports = mongoose.model('Allocation', allocationSchema);
+module.exports = mongoose.model('Allocation', allocationSchema); 
