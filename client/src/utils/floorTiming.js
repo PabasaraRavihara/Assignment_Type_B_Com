@@ -669,7 +669,7 @@ export const computeCraftsmanIdleGaps = (allocations = [], craftsmen = [], refer
  * NEW FEATURE 02: Craftsman Live Gold-in-Hand & Unsettled Balance Tracker
  * Computes active gold at bench + unsettled excess/scrap from previous orders per craftsman.
  */
-export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) => {
+export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = [], goldTx = []) => {
   const holdingsMap = new Map();
 
   (craftsmen || []).slice(0, 63).forEach(c => {
@@ -754,6 +754,40 @@ export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) =
       }
     }
   });
+  // Gold RECEIVED from another craftsman is gold in the receiver's hand (not tied to one of his orders)
+  (goldTx || []).forEach(t => {
+    if (t.type !== 'TRANSFER' || !t.toCraftsmanId) return;
+    const grams = parseFloat(t.grams) || 0;
+    if (grams <= 0) return;
+    const rKey = String(t.toCraftsmanId).toUpperCase();
+    const metal = t.metalType || 'Gold 22K';
+    if (!holdingsMap.has(rKey)) {
+      holdingsMap.set(rKey, {
+        craftsmanId: t.toCraftsmanId,
+        craftsmanName: t.toCraftsmanName || 'Craftsman',
+        skillTier: 'Grade B',
+        activeBenchGoldGrams: 0,
+        unsettledPastGoldGrams: 0,
+        totalGoldInHandGrams: 0,
+        activeOrderCount: 0,
+        unsettledOrders: [],
+        byMetal: {}
+      });
+    }
+    const e = holdingsMap.get(rKey);
+    e.unsettledPastGoldGrams = parseFloat((e.unsettledPastGoldGrams + grams).toFixed(3));
+    e.totalGoldInHandGrams = parseFloat((e.totalGoldInHandGrams + grams).toFixed(3));
+    e.byMetal[metal] = parseFloat(((e.byMetal[metal] || 0) + grams).toFixed(3));
+    e.unsettledOrders.push({
+      id: t.id,
+      workOrder: `From ${t.fromCraftsmanName || t.fromCraftsmanId}`,
+      date: t.date,
+      metalType: metal,
+      issuedGrams: 0,
+      unsettledGrams: parseFloat(grams.toFixed(3)),
+      reason: 'Received from Transfer'
+    });
+  });
   // FIFO: offsets booked on newer orders clear the oldest unsettled gold first
   const offsetPool = new Map();
   (allocations || []).forEach(o => {
@@ -763,9 +797,16 @@ export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) =
       offsetPool.set(k, (offsetPool.get(k) || 0) + off);
     }
   });
+  // Gold handed out (returned to the workshop or given to another craftsman) also leaves his hand
+  (goldTx || []).forEach(t => {
+    const grams = parseFloat(t.grams) || 0;
+    if (grams <= 0 || !t.fromCraftsmanId) return;
+    const k = `${String(t.fromCraftsmanId).toUpperCase()}|${t.metalType || 'Gold 22K'}`;
+    offsetPool.set(k, (offsetPool.get(k) || 0) + grams);
+  });
   holdingsMap.forEach((entry, cKey) => {
     const past = entry.unsettledOrders
-      .filter(u => u.reason === 'Unreturned Scrap / Excess Gold')
+      .filter(u => u.reason !== 'Active Bench Order')
       .sort((a, b) => String(a.date).localeCompare(String(b.date)));
     past.forEach(u => {
       const k = `${cKey}|${u.metalType}`;
@@ -789,7 +830,7 @@ export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = []) =
  * what was used in the finished item, the allowed wastage, what was returned, and the running balance
  * (gold still in the craftsman's hands after that order).
  */
-export const buildCraftsmanGoldLedger = (orders = []) => {
+export const buildCraftsmanGoldLedger = (orders = [], goldTx = [], craftsmanId = null) => {
   const r3 = (n) => Math.round(n * 1000) / 1000;
   const isDone = (o) => o.status === 'Completed' || (o.actualHours !== null && o.actualHours !== undefined && o.actualHours !== '');
   const list = (orders || [])
@@ -799,8 +840,53 @@ export const buildCraftsmanGoldLedger = (orders = []) => {
       String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
       String(a.id || '').localeCompare(String(b.id || '')));
 
+  // Return / transfer entries for this craftsman become ledger rows too (same date order as the orders)
+  const cKey = String(craftsmanId || '').toUpperCase();
+  const txRows = (goldTx || []).filter(t => cKey && (
+    String(t.fromCraftsmanId || '').toUpperCase() === cKey ||
+    (t.type === 'TRANSFER' && String(t.toCraftsmanId || '').toUpperCase() === cKey)
+  )).map(t => ({ __tx: true, ...t }));
+  const merged = [...list, ...txRows].sort((a, b) =>
+    String(a.date || '').localeCompare(String(b.date || '')) ||
+    String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+    String(a.id || '').localeCompare(String(b.id || '')));
+
   const bal = {};
-  return list.map(o => {
+  return merged.map(o => {
+    if (o.__tx) {
+      const metalTx = o.metalType || 'Gold 22K';
+      const grams = parseFloat(o.grams) || 0;
+      const isIn = o.type === 'TRANSFER' && String(o.toCraftsmanId || '').toUpperCase() === cKey;
+      const delta = r3(isIn ? grams : -grams);
+      bal[metalTx] = r3((bal[metalTx] || 0) + delta);
+      const totalBalanceTx = r3(Object.values(bal).reduce((s, v) => s + v, 0));
+      const label = isIn
+        ? `⬅ Received from ${o.fromCraftsmanName || o.fromCraftsmanId}`
+        : (o.type === 'RETURN' ? '↩ Returned to workshop' : `➡ Given to ${o.toCraftsmanName || o.toCraftsmanId}`);
+      return {
+        id: o.id,
+        isTx: true,
+        txType: isIn ? 'IN' : o.type,
+        workOrder: label,
+        note: o.note || '',
+        time: o.time || '',
+        date: o.date,
+        metal: metalTx,
+        issued: 0,
+        carriedIn: 0,
+        taken: 0,
+        used: 0,
+        allowed: 0,
+        returned: o.type === 'RETURN' ? grams : 0,
+        movedIn: isIn ? grams : 0,
+        movedOut: (!isIn && o.type === 'TRANSFER') ? grams : 0,
+        done: true,
+        isUrgent: false,
+        delta,
+        metalBalance: bal[metalTx],
+        totalBalance: totalBalanceTx
+      };
+    }
     const metal = o.metalType || 'Gold 22K';
     const pct = getMetalScrapCeiling(metal);
     const issued = parseFloat(o.goldIssuedGrams) || 0;
