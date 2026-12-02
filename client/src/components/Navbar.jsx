@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import ThemeStudioModal, { THEMES } from './ThemeStudioModal';
 import GoldRateModal from './GoldRateModal';
-import { getDailyGoldRates, fetchLiveGoldRates, formatLKR } from '../utils/goldRates';
+import { useGoldRates, loadSharedGoldRates, syncMarketRate, getRateStatus, formatLKR } from '../utils/goldRates';
 
 export default function Navbar({ 
   activeTab, 
@@ -45,37 +45,21 @@ export default function Navbar({
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showThemeStudio, setShowThemeStudio] = useState(false);
   const [showGoldRateModal, setShowGoldRateModal] = useState(false);
-  const [goldRates, setGoldRates] = useState(() => getDailyGoldRates());
+  const goldRates = useGoldRates();
+  const goldRateStatus = getRateStatus(goldRates);
   const themeButtonRef = useRef(null);
   const [dropdownPos, setDropdownPos] = useState({ top: 60, right: 20 });
 
-  // Automated zero-touch live gold rate fetching on mount + auto background poll
+  // Gold rate: load the shared rate, then refresh it from the Sea Street market rate automatically.
+  // A rate typed by hand today is respected; re-checks every 30 minutes and picks up other devices' changes.
   useEffect(() => {
-    const syncIfAllowed = () => {
-      const current = getDailyGoldRates();
-      const todayStr = new Date().toLocaleDateString('en-CA');
-      if (!current.isAutoMarketFeed && current.manualOverrideDate === todayStr) {
-        setGoldRates(current);
-        return;
-      }
-      fetchLiveGoldRates().then(rates => {
-        if (rates) setGoldRates(rates);
-      });
+    const run = async () => {
+      await loadSharedGoldRates();
+      await syncMarketRate();
     };
-
-    // 1. Instantly attempt live market fetch on load unless overridden today
-    syncIfAllowed();
-
-    // 2. Poll every 30 minutes in background
-    const interval = setInterval(syncIfAllowed, 30 * 60 * 1000);
-
-    // 3. Listen for storage events across tabs
-    const handleStorage = () => setGoldRates(getDailyGoldRates());
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('storage', handleStorage);
-    };
+    run();
+    const interval = setInterval(run, 30 * 60 * 1000);
+    return () => clearInterval(interval);
   }, []);
 
   const updateDropdownPos = () => {
@@ -606,12 +590,17 @@ export default function Navbar({
           <span style={{ color: '#ffffff', fontWeight: '800' }}>
             {goldRates?.rates?.['Gold 24K']?.perSovereign ? formatLKR(goldRates.rates['Gold 24K'].perSovereign) : 'Rs. 345,000'}
           </span>
+          {goldRateStatus !== 'manual-today' && goldRateStatus !== 'auto' && (
+            <span style={{ color: '#fbbf24', fontWeight: '700', fontSize: '10px' }}>
+              {goldRateStatus === 'manual-old' || goldRateStatus === 'auto-old' ? `(set ${goldRates.date})` : '(not set today)'}
+            </span>
+          )}
           <span style={{
             width: '6px',
             height: '6px',
             borderRadius: '50%',
-            background: '#10b981',
-            boxShadow: '0 0 6px #10b981',
+            background: (goldRateStatus === 'manual-today' || goldRateStatus === 'auto') ? '#10b981' : '#f59e0b',
+            boxShadow: (goldRateStatus === 'manual-today' || goldRateStatus === 'auto') ? '0 0 6px #10b981' : '0 0 6px #f59e0b',
             display: 'inline-block',
             marginLeft: '2px'
           }} />
@@ -636,7 +625,7 @@ export default function Navbar({
       <GoldRateModal 
         isOpen={showGoldRateModal} 
         onClose={() => setShowGoldRateModal(false)} 
-        onRatesChange={(newRates) => setGoldRates(newRates)} 
+        onRatesChange={() => {}} 
       />
     </header>
   );
