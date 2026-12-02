@@ -40,7 +40,8 @@ import {
   getScheduledAllocationsForDate,
   evaluateOrderLiveStatus,
   computeActualWorkedMinutes,
-  countWorkingMinutesBetween
+  countWorkingMinutesBetween,
+  computeCraftsmanGoldHoldings
 } from '../utils/floorTiming';
 import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 
@@ -56,7 +57,8 @@ export default function LiveFloorMonitor({
   onUpdateAllocation,
   onOpenEditModal,
   onOpenCarryModal,
-  onNavigateTab
+  onNavigateTab,
+  goldTransactions = []
 }) {
   const getLocalDateStr = (d = new Date()) => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -253,7 +255,10 @@ export default function LiveFloorMonitor({
   const [vaultHoursEdited, setVaultHoursEdited] = useState(false);
   const [vaultNow, setVaultNow] = useState(new Date());
 
-  useEffect(() => { setVaultCarryForward(false); }, [completingAlloc]);
+  useEffect(() => {
+    setVaultCarryForward(completingAlloc ? !!getNextQueuedGoldOrder(completingAlloc) : false);
+    setVaultGoldReturned('');
+  }, [completingAlloc]);
   const vaultModalRef = useRef(null);
   const vaultActualHoursInputRef = useRef(null);
 
@@ -897,37 +902,40 @@ export default function LiveFloorMonitor({
     const actualHoursNum = parseFloat(vaultActualHours);
     const completedQtyNum = parseInt(vaultCompletedQty, 10) || completingAlloc.qtyAllocated || 1;
     const finishGramsNum = vaultFinishGrams ? parseFloat(vaultFinishGrams) : null;
-    // Gold to return is calculated automatically: Issued - (Item weight + allowed wastage %)
-    let scrapGramsNum = 0;
-    let carryGramsNum = 0;
+    // Gold actually handed back to the workshop = ONLY what the user types (default 0).
+    // Leftover gold (Issued - Item - Allowed loss) that is not returned stays with the craftsman
+    // and is either carried to his next order or stays "in hand" in the ledger.
+    let scrapGramsNum = 0;   // actually returned to workshop
+    let carryGramsNum = 0;   // moved to next order
     let carryNextInfo = null;
+    let leftoverNum = 0;
     if (completingAlloc.goldIssuedGrams && finishGramsNum) {
       const issuedNum = parseFloat(completingAlloc.goldIssuedGrams) || 0;
       const pct = getMetalScrapCeiling(completingAlloc.metalType);
-      const leftoverNum = Math.max(0, parseFloat((issuedNum - finishGramsNum - finishGramsNum * (pct / 100)).toFixed(3)));
-      carryNextInfo = vaultCarryForward ? getNextQueuedGoldOrder(completingAlloc) : null;
-      carryGramsNum = carryNextInfo ? parseFloat(Math.min(leftoverNum, carryNextInfo.needGrams).toFixed(3)) : 0;
-      scrapGramsNum = parseFloat((leftoverNum - carryGramsNum).toFixed(3));
+      leftoverNum = Math.max(0, parseFloat((issuedNum - finishGramsNum - finishGramsNum * (pct / 100)).toFixed(3)));
+      scrapGramsNum = Math.max(0, parseFloat(vaultGoldReturned) || 0);
+      const stillHeld = Math.max(0, parseFloat((leftoverNum - scrapGramsNum).toFixed(3)));
+      carryNextInfo = (vaultCarryForward && stillHeld > 0.005) ? getNextQueuedGoldOrder(completingAlloc) : null;
+      carryGramsNum = carryNextInfo ? parseFloat(Math.min(stillHeld, carryNextInfo.needGrams).toFixed(3)) : 0;
     }
 
     let recon = null;
     let returnedGramsNum = null;
     let scrapLoss = null;
 
-    if (completingAlloc.goldIssuedGrams && (finishGramsNum || vaultGoldReturned)) {
-      if (finishGramsNum) {
-        recon = calculateGoldWastageReconciliation(
-          completingAlloc.goldIssuedGrams,
-          finishGramsNum,
-          scrapGramsNum,
-          completingAlloc.metalType || 'Gold 22K'
-        );
-        returnedGramsNum = recon.totalAccountedGrams;
-        scrapLoss = recon.actualLossPct;
-      } else if (vaultGoldReturned) {
-        returnedGramsNum = parseFloat(vaultGoldReturned);
-        scrapLoss = parseFloat((((completingAlloc.goldIssuedGrams - returnedGramsNum) / completingAlloc.goldIssuedGrams) * 100).toFixed(2));
-      }
+    if (completingAlloc.goldIssuedGrams && finishGramsNum) {
+      // Leftover that is still with the craftsman is accounted for (not a loss), so the loss % stays honest
+      recon = calculateGoldWastageReconciliation(
+        completingAlloc.goldIssuedGrams,
+        finishGramsNum,
+        Math.max(leftoverNum, scrapGramsNum),
+        completingAlloc.metalType || 'Gold 22K'
+      );
+      returnedGramsNum = recon.totalAccountedGrams;
+      scrapLoss = recon.actualLossPct;
+    } else if (completingAlloc.goldIssuedGrams && vaultGoldReturned) {
+      returnedGramsNum = parseFloat(vaultGoldReturned);
+      scrapLoss = parseFloat((((completingAlloc.goldIssuedGrams - returnedGramsNum) / completingAlloc.goldIssuedGrams) * 100).toFixed(2));
     }
 
     const assumed = completingAlloc.assumedHours || (completingAlloc.budgetedSMT / 60);
@@ -2233,8 +2241,16 @@ export default function LiveFloorMonitor({
                 // Gold the craftsman still holds = Issued - (Item + Allowed wastage)
                 const leftover = Math.max(0, rawBalance);
                 const nextInfo = leftover > 0.005 ? getNextQueuedGoldOrder(completingAlloc) : null;
-                const carry = (vaultCarryForward && nextInfo) ? parseFloat(Math.min(leftover, nextInfo.needGrams).toFixed(3)) : 0;
-                const returnToVault = parseFloat((leftover - carry).toFixed(3));
+                const returnedNow = Math.max(0, parseFloat(vaultGoldReturned) || 0);
+                const stillHeldAfterReturn = Math.max(0, parseFloat((leftover - returnedNow).toFixed(3)));
+                const carry = (vaultCarryForward && nextInfo) ? parseFloat(Math.min(stillHeldAfterReturn, nextInfo.needGrams).toFixed(3)) : 0;
+                const keptInHand = parseFloat(Math.max(0, stillHeldAfterReturn - carry).toFixed(3));
+                // Gold this craftsman is still holding from EARLIER orders (never returned)
+                const myHold = computeCraftsmanGoldHoldings(allocations, craftsmen, goldTransactions)
+                  .find(h => String(h.craftsmanId || '').toUpperCase() === String(completingAlloc.craftsmanId || '').toUpperCase());
+                const earlierHeld = parseFloat(((myHold?.unsettledOrders || [])
+                  .filter(u => u.reason !== 'Active Bench Order' && u.metalType === (completingAlloc.metalType || 'Gold 22K') && u.id !== (completingAlloc.id || completingAlloc._id))
+                  .reduce((sum, u) => sum + u.unsettledGrams, 0)).toFixed(3));
 
                 return (
                   <div style={{ marginBottom: '16px', background: 'rgba(15, 23, 42, 0.85)', padding: '14px', borderRadius: '10px', border: '1.5px solid rgba(212, 175, 55, 0.4)' }}>
@@ -2266,16 +2282,22 @@ export default function LiveFloorMonitor({
                         </div>
                       </div>
 
-                      {/* Auto-calculated: Gold to return to workshop */}
+                      {/* Real return: only what the craftsman actually hands back */}
                       <div>
                         <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: '#fbbf24', marginBottom: '4px' }}>
-                          ⚖️ Return Gold to Workshop (g)
+                          ⚖️ Actually Returned to Workshop (g)
                         </label>
-                        <div style={{ width: '100%', boxSizing: 'border-box', fontSize: '14px', fontWeight: '800', color: finish > 0 ? '#fbbf24' : '#64748b', background: 'rgba(251, 191, 36, 0.08)', border: '1px dashed rgba(251, 191, 36, 0.5)', borderRadius: '6px', padding: '6px 8px', minHeight: '33px' }}>
-                          {finish > 0 ? `${returnToVault}g` : 'Auto-calculated'}
-                        </div>
+                        <input
+                          type="number"
+                          step="0.001"
+                          min="0"
+                          placeholder="0 = not returned"
+                          value={vaultGoldReturned}
+                          onChange={(e) => setVaultGoldReturned(e.target.value)}
+                          style={{ width: '100%', fontSize: '14px', fontWeight: '800', color: '#fbbf24', background: 'rgba(10, 15, 29, 0.8)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '6px', padding: '6px 8px' }}
+                        />
                         <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px' }}>
-                          Issued − (Item + Allowed Loss)
+                          Type only what he really handed back. Empty = 0.
                         </div>
                       </div>
                     </div>
@@ -2284,7 +2306,20 @@ export default function LiveFloorMonitor({
                       <div style={{ padding: '8px 12px', borderRadius: '6px', background: rawBalance >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.18)', border: rawBalance >= 0 ? '1px solid rgba(16, 185, 129, 0.4)' : '1.5px solid #ef4444', fontSize: '11.5px', color: '#cbd5e1' }}>
                         🧮 <strong>{issued}g</strong> − (<strong>{finish}g</strong> + <strong>{allowedWastage}g</strong>) = <strong style={{ color: rawBalance >= 0 ? '#fbbf24' : '#f87171' }}>{rawBalance}g</strong>
                         {rawBalance < 0 && <div style={{ color: '#fca5a5', marginTop: '4px' }}>⚠️ Item weight + allowed loss is more than the gold issued. Please re-check the weight.</div>}
-                        {rawBalance >= 0 && carry > 0 && <div style={{ marginTop: '4px', color: '#6ee7b7' }}>➡️ {carry}g carried to next order, so only {returnToVault}g goes back to the workshop.</div>}
+                        {rawBalance >= 0 && leftover > 0.005 && (
+                          <div style={{ marginTop: '6px', color: '#fde68a', lineHeight: 1.5 }}>
+                            🧾 Leftover with craftsman: <strong>{leftover}g</strong>
+                            {returnedNow > 0 && <> − returned <strong>{returnedNow}g</strong></>}
+                            {carry > 0 && <> − to next order <strong>{carry}g</strong></>}
+                            {' '}= <strong style={{ color: keptInHand > 0.005 ? '#fbbf24' : '#6ee7b7' }}>{keptInHand}g stays in his hand</strong>
+                          </div>
+                        )}
+                        {earlierHeld > 0.005 && (
+                          <div style={{ marginTop: '4px', color: '#fca5a5' }}>
+                            ⚠️ He is also still holding <strong>{earlierHeld}g</strong> from earlier orders that was never returned.
+                          </div>
+                        )}
+                        {returnedNow > leftover + 0.0005 && <div style={{ marginTop: '4px', color: '#fca5a5' }}>⚠️ Returned is more than this order's leftover ({leftover}g). Please re-check.</div>}
                       </div>
                     )}
 
@@ -2292,12 +2327,12 @@ export default function LiveFloorMonitor({
                       <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', marginTop: '10px', fontSize: '11.5px', color: '#cbd5e1' }}>
                         <input type="checkbox" checked={vaultCarryForward} onChange={(e) => setVaultCarryForward(e.target.checked)} style={{ marginTop: '2px' }} />
                         <span>
-                          Add this gold to the next order <strong>{nextInfo.order.workOrder}</strong> (needs {parseFloat(nextInfo.order.goldIssuedGrams) || 0}g) instead of returning it.
+                          He keeps the unreturned gold and uses it in the next order <strong>{nextInfo.order.workOrder}</strong> (needs {parseFloat(nextInfo.order.goldIssuedGrams) || 0}g).
                           {vaultCarryForward && <> Workshop issues only <strong style={{ color: '#4ade80' }}>{parseFloat((nextInfo.needGrams - carry).toFixed(3))}g</strong> for it.</>}
                         </span>
                       </label>
                     ) : (
-                      <div style={{ color: '#94a3b8', marginTop: '8px', fontSize: '11px' }}>No next order in this craftsman's queue, so return the gold to the workshop.</div>
+                      <div style={{ color: '#94a3b8', marginTop: '8px', fontSize: '11px' }}>No next order in this craftsman's queue. Unreturned gold stays in his hand until it is returned.</div>
                     ))}
                   </div>
                 );
