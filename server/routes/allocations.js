@@ -11,6 +11,7 @@ const { ensureDbConnected } = require('../db');
 const { getUnifiedLeaves } = require('./leaves');
 const { checkClearance } = require('../utils/goldLedger');
 const { getGoldTx } = require('../data/goldTxStore');
+const { unmarkAlloc } = require('../data/deletedTimeLogs');
 let { craftsmenList, designsMaster, timeLogsList } = require('../data/initialData');
 
 // Helper to sync from MongoDB Atlas if available
@@ -219,6 +220,9 @@ const syncAllocationToTimeLog = async (alloc) => {
     totalPay,
     goldLossPct: parseFloat(Number(goldLossPct || 3.0).toFixed(2))
   };
+
+  // order completed again -> its piecework log must be visible again even if it was deleted before
+  unmarkAlloc(targetAllocId);
 
   if (existingIdx !== -1) {
     timeLogsList[existingIdx] = { ...timeLogsList[existingIdx], ...syncedLog };
