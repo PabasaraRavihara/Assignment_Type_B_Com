@@ -855,6 +855,11 @@ router.put('/:id', async (req, res) => {
 
     const updated = { ...existing, ...req.body };
 
+    if (req.body.queueRank !== undefined) {
+      const qr = parseFloat(req.body.queueRank);
+      updated.queueRank = Number.isFinite(qr) ? qr : null;
+    }
+
     // Recalculate craftsman details if craftsmanId changed
     if (req.body.craftsmanId && req.body.craftsmanId !== existing.craftsmanId) {
       const c = craftsmenList.find(craft => craft.id === req.body.craftsmanId);
