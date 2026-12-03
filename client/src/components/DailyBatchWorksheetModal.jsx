@@ -27,7 +27,6 @@ import VisualDesignPickerModal from './VisualDesignPickerModal';
 import { getDesignDisplayImage } from '../utils/designImages';
 
 export default function DailyBatchWorksheetModal({ 
-  const craftsmenCount = (craftsmen || []).length || 63;
   craftsmen, 
   designs, 
   leaves, 
@@ -36,6 +35,7 @@ export default function DailyBatchWorksheetModal({
   onClose, 
   onSuccess 
 }) {
+  const craftsmenCount = (craftsmen || []).length || 63;
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
