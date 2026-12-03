@@ -1588,7 +1588,7 @@ export default function LiveFloorMonitor({
           <Clock size={32} color="#64748b" style={{ margin: '0 auto 12px' }} />
           <h3 style={{ color: '#cbd5e1', fontSize: '15px', marginBottom: '6px' }}>No Active Benches Found for {selectedDate}</h3>
           <p style={{ fontSize: '12px', margin: 0 }}>
-            Switch dates or click "Fast 63-Bench Batch Worksheet" in the Daily Dispatch tab to populate work orders.
+            Switch dates or click "Fast {craftsmenCount}-Bench Batch Worksheet" in the Daily Dispatch tab to populate work orders.
           </p>
         </div>
       ) : (
