@@ -48,7 +48,6 @@ import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 export { FACTORY_BREAKS, formatMinutesToTime, timeStringToMinutes, getActiveBreak, calculateDynamicETA, getMetalScrapCeiling, calculateGoldWastageReconciliation, STANDARD_METALS, formatDurationMinutes };
 
 export default function LiveFloorMonitor({
-  const craftsmenCount = (craftsmen || []).length || 63;
   allocations,
   craftsmen,
   designs,
@@ -61,6 +60,7 @@ export default function LiveFloorMonitor({
   onNavigateTab,
   goldTransactions = []
 }) {
+  const craftsmenCount = (craftsmen || []).length || 63;
   const getLocalDateStr = (d = new Date()) => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
