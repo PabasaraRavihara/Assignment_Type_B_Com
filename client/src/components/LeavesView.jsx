@@ -22,7 +22,7 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
   const today = new Date().toISOString().split('T')[0];
   const todayLeaves = (leaves || []).filter(l => l.date === today);
   const todayHoursLost = todayLeaves.reduce((sum, l) => sum + (l.hoursDeducted || 13.0), 0);
-  const totalCraftsmen = craftsmen.length || {craftsmenCount};
+  const totalCraftsmen = craftsmen.length || craftsmenCount;
   const activeToday = Math.max(0, totalCraftsmen - todayLeaves.length);
   const adjustedCapacityToday = parseFloat((totalCraftsmen * 13.0 - todayHoursLost).toFixed(1));
 
