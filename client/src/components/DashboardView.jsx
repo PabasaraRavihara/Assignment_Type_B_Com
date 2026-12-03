@@ -358,7 +358,7 @@ export default function DashboardView({
     }
     const activeBreak = getActiveBreak(effectiveMinuteOfDay);
 
-    return sortedCraftsmen.slice(0, 63).map((c, benchIdx) => {
+    return sortedCraftsmen.map((c, benchIdx) => {
       const isAbsent = dayLeaves.some(l => 
         (l.craftsmanId && l.craftsmanId.toLowerCase() === c.id.toLowerCase()) || 
         (l.craftsmanName && l.craftsmanName.toLowerCase() === c.name.toLowerCase())
