@@ -246,7 +246,7 @@ export default function DashboardView({
   };
 
   const handleAutoPopulateDate = async () => {
-    if (window.confirm(`Auto-populate all 63 craftsman benches with production orders for ${selectedDate}?`)) {
+    if (window.confirm(`Auto-populate all {craftsmen.length} craftsman benches with production orders for ${selectedDate}?`)) {
       setAutoPopulating(true);
       try {
         const todayStr = new Date().toISOString().split('T')[0];
@@ -710,7 +710,7 @@ export default function DashboardView({
 
     if (!hasOrders) return baseLeak;
 
-    const wf = dayData?.workforce || { activeCraftsmen: 63 };
+    const wf = dayData?.workforce || { activeCraftsmen: {craftsmenCount} };
     // Use liveEarnedHours to strictly reflect day's partitioned shift output (e.g. 9.0h today, 3.0h tomorrow)
     const earned = (liveEarnedHours > 0 || dayAllocations.length > 0) ? liveEarnedHours : (baseLeak.earnedStandardHours || 0);
     const grossOnSite = baseLeak.grossOnSiteHours !== undefined ? Number(baseLeak.grossOnSiteHours) : (wf.activeCraftsmen * 13.0);
@@ -1229,7 +1229,7 @@ export default function DashboardView({
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '9px 16px', boxShadow: '0 0 16px rgba(212, 175, 55, 0.35)' }}
             >
               <Zap size={15} />
-              <span>{autoPopulating ? 'Populating 63 Benches...' : '⚡ Auto-Populate Full 63-Bench Shift'}</span>
+              <span>{autoPopulating ? 'Populating {craftsmenCount} Benches...' : '⚡ Auto-Populate Full {craftsmenCount}-Bench Shift'}</span>
             </button>
           )}
           <button
@@ -1353,7 +1353,7 @@ export default function DashboardView({
               </div>
             </div>
             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '10px', paddingTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.06)' }}>
-              07:00 AM – 08:00 PM (Roster: 63 = 819.0h)
+              07:00 AM – 08:00 PM (Roster: {craftsmenCount} = 819.0h)
             </div>
           </div>
 
@@ -1630,7 +1630,7 @@ export default function DashboardView({
                 📋 Plant Shift Status for {selectedDate}: {leak.grossOnSiteHours !== undefined ? Number(leak.grossOnSiteHours).toFixed(1) : (workforce.activeCraftsmen * 13.0).toFixed(1)} Gross On-Site Hours (0 Orders Dispatched)
               </div>
               <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '700px', margin: '0 auto 18px auto', lineHeight: '1.6' }}>
-                On this date, no production work orders have been allocated yet. All 63 benches are in standby mode. 
+                On this date, no production work orders have been allocated yet. All {craftsmenCount} benches are in standby mode. 
                 To view a real shift with completed orders and live capacity leak metrics, choose a date from below:
               </p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -1649,7 +1649,7 @@ export default function DashboardView({
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '10px 20px', borderRadius: '20px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', color: '#fcd34d' }}
                 >
                   <Zap size={14} color="#f59e0b" />
-                  <span>⚡ Auto-Populate Full 63-Bench Shift for {selectedDate}</span>
+                  <span>⚡ Auto-Populate Full {craftsmenCount}-Bench Shift for {selectedDate}</span>
                 </button>
               </div>
             </div>
@@ -2533,7 +2533,7 @@ export default function DashboardView({
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '8px 16px', marginTop: '6px' }}
                 >
                   <Zap size={14} />
-                  <span>{autoPopulating ? 'Populating...' : '⚡ Auto-Populate 63-Bench Shift for this Date'}</span>
+                  <span>{autoPopulating ? 'Populating...' : '⚡ Auto-Populate {craftsmenCount}-Bench Shift for this Date'}</span>
                 </button>
               </div>
             ) : (
@@ -2999,7 +2999,7 @@ export default function DashboardView({
               onClick={() => onNavigateTab('craftsmen')}
               style={{ color: 'var(--gold-primary, #d4af37)', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}
             >
-              <span>View all 63</span> <ChevronRight size={14} />
+              <span>View all {craftsmenCount}</span> <ChevronRight size={14} />
             </button>
           </div>
         </div>
@@ -3011,7 +3011,7 @@ export default function DashboardView({
                   <Layers size={20} color="#d4af37" />
                   <div>
                     <h3 className="luxury-box-title" style={{ margin: 0, fontSize: '16px' }}>
-                      Live 63-Bench Workshop Floor Map
+                      Live {craftsmenCount}-Bench Workshop Floor Map
                     </h3>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
                       Interactive Workshop Telemetry • Click any status button to filter & highlight benches
@@ -3038,7 +3038,7 @@ export default function DashboardView({
                       ✕ Show All
                     </button>
                   )}
-                  <span className="badge-tier-a">63 Benches</span>
+                  <span className="badge-tier-a">{craftsmenCount} Benches</span>
                 </div>
               </div>
 
@@ -3073,7 +3073,7 @@ export default function DashboardView({
                 >
                   <div style={{ fontSize: '10px', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>All Workshop</div>
                   <div style={{ fontSize: '15px', fontWeight: '900', color: benchStatusFilter === 'ALL' ? '#fef08a' : '#fff' }}>
-                    63 Benches
+                    {craftsmenCount} Benches
                   </div>
                 </button>
 
@@ -3475,7 +3475,7 @@ export default function DashboardView({
                 </div>
               )}
 
-              {/* 63-Bench Interactive Telemetry Grid */}
+              {/* {craftsmenCount}-Bench Interactive Telemetry Grid */}
               <div className="bench-grid-map">
                 {benchStatusList.map((item) => {
                   const c = item.craftsman;
