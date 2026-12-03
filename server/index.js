@@ -19,6 +19,7 @@ const reportsRouter = require('./routes/reports');
 const clientShopsRouter = require('./routes/clientShops');
 const authRouter = require('./routes/auth');
 const { syncAdminFromAtlas } = require('./data/adminStore');
+const { syncCraftsmenFromDb } = require('./data/craftsmenSync');
 
 const Craftsman = require('./models/Craftsman');
 const Design = require('./models/Design');
@@ -116,6 +117,8 @@ app.use(async (req, res, next) => {
     if (connected && !isDbSeeded) {
       await checkAndSeedDB();
     }
+    // Keep craftsmen identical on every serverless instance (add / delete / edit)
+    if (connected) await syncCraftsmenFromDb();
   } catch (e) {
     console.log('Serverless DB middleware notice:', e.message);
   }
@@ -174,7 +177,7 @@ app.get('/api', (req, res) => {
 
 app.get('/', (req, res) => {
   res.redirect('/api');
-}); 
+});
 
 // Health check
 app.get('/api/health', (req, res) => {
