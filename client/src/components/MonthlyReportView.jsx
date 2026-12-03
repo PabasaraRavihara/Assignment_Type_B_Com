@@ -744,7 +744,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
             <span>Month-End Labour Cost & Production Variance Report</span>
           </h1>
           <p className="executive-subtitle">
-            Prepared for the <strong>Managing Director & Owner</strong> • Full audit of {craftsmenCount} Benches, Assumed vs. Actual Hours, 4 Demand Channels, and Gold Scrap Recovery.
+            Prepared for the <strong>Managing Director & Owner</strong> • Full audit of 63 Benches, Assumed vs. Actual Hours, 4 Demand Channels, and Gold Scrap Recovery.
           </p>
         </div>
 
@@ -808,7 +808,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
           {/* Period Context & Action Banner */}
           <div className="report-period-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(212, 175, 55, 0.08)', border: '1px solid rgba(212, 175, 55, 0.25)', padding: '10px 16px', borderRadius: '8px', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
             <div className="period-banner-text" style={{ fontSize: '13px', color: '#f59e0b' }}>
-              📌 <strong>Active Period: {reportData.period}</strong> — Auditing <strong>{executiveSummary.totalOrders} Logged Orders</strong>, <strong>{executiveSummary.totalPiecesProduced} Finished Pieces</strong> across 4 channels, and <strong>{craftsmenCount} Verified Benches</strong>.
+              📌 <strong>Active Period: {reportData.period}</strong> — Auditing <strong>{executiveSummary.totalOrders} Logged Orders</strong>, <strong>{executiveSummary.totalPiecesProduced} Finished Pieces</strong> across 4 channels, and <strong>63 Verified Benches</strong>.
             </div>
             <button 
               className="btn-ghost-secondary no-print" 
@@ -830,7 +830,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
                 <span className="kpi-value">{executiveSummary.monthlyGrossCapacityHours.toLocaleString()}</span>
                 <span className="kpi-unit">Hrs</span>
               </div>
-              <div className="kpi-caption">{craftsmenCount} benches × 26 days × 13h</div>
+              <div className="kpi-caption">63 benches × 26 days × 13h</div>
             </div>
 
             <div className="kpi-card-luxury">
@@ -1010,7 +1010,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
                   <span>Precious Metals Production & Scrap Recovery Matrix (Gold • Silver • Platinum)</span>
                 </h3>
                 <span className="section-meta-text" style={{ fontSize: '12px', color: '#94a3b8' }}>
-                  Multi-Metal Audit Across {craftsmenCount} Verified Benches
+                  Multi-Metal Audit Across 63 Verified Benches
                 </span>
               </div>
 
@@ -1171,7 +1171,7 @@ export default function MonthlyReportView({ onNavigateTab }) {
       </div>
 
       {/* ========================================================
-          PAGES 3 - 5: Craftsmen Leaderboard & Wage Audit (All {craftsmenCount} Master Craftsmen)
+          PAGES 3 - 5: Craftsmen Leaderboard & Wage Audit (All 63 Master Craftsmen)
           ======================================================== */}
       {rankingChunks.map((chunk, chunkIdx) => {
         const pageNum = 3 + chunkIdx;
