@@ -45,7 +45,7 @@ export default function ApiDocsModal({ isOpen, onClose }) {
               </h2>
             </div>
             <p style={{ fontSize: '12px', color: '#94a3b8', margin: '4px 0 0 0' }}>
-              Connect Company ERP, Showroom POS, Inventory, and Accounting systems directly with the 63-Bench Workshop Floor
+              Connect Company ERP, Showroom POS, Inventory, and Accounting systems directly with the {craftsmenCount}-Bench Workshop Floor
             </p>
           </div>
 
