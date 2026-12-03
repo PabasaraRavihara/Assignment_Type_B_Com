@@ -48,6 +48,7 @@ import { QrCode, Printer, X, Camera } from 'lucide-react';
 export { STANDARD_METALS, getMetalScrapCeiling, calculateDynamicETA, timeStringToMinutes };
 
 export default function AllocationsView({ 
+  const craftsmenCount = (craftsmen || []).length || 63;
   allocations, 
   craftsmen, 
   designs, 
