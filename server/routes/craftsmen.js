@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const Craftsman = require('../models/Craftsman');
 const { ensureDbConnected } = require('../db');
-let craftsmenList = require('../data/craftsmenData');
+const craftsmenList = require('../data/craftsmenData');
+const { syncCraftsmenFromDb } = require('../data/craftsmenSync');
 
 const craftsmenFilePath = path.join(__dirname, '../data/craftsmenData.js');
 
@@ -28,21 +29,8 @@ module.exports = craftsmenList;
 router.get('/', async (req, res) => {
   const { search, skillTier, status } = req.query;
 
-  // Ensure DB connected and sync from MongoDB Atlas
-  await ensureDbConnected();
-  if (mongoose.connection.readyState === 1) {
-    try {
-      const dbCraftsmen = await Craftsman.find().lean();
-      if (dbCraftsmen && dbCraftsmen.length > 0) {
-        const map = new Map();
-        craftsmenList.forEach(c => map.set(c.id, c));
-        dbCraftsmen.forEach(c => map.set(c.id, c));
-        craftsmenList = Array.from(map.values());
-      }
-    } catch (err) {
-      console.log('MongoDB craftsmen fetch notice:', err.message);
-    }
-  }
+  // Always read the latest list from MongoDB Atlas (serverless-safe)
+  await syncCraftsmenFromDb(true);
 
   let results = [...craftsmenList];
 
@@ -90,6 +78,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     await ensureDbConnected();
+    await syncCraftsmenFromDb(true);
     const { name, empNo, skillTier, specialization, nvqLevel, id } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
 
@@ -150,6 +139,7 @@ if (initialData.craftsmenList !== craftsmenList &&
 router.put('/:id', async (req, res) => {
   try {
     await ensureDbConnected();
+    await syncCraftsmenFromDb(true);
     const oldId = req.params.id;
     const index = craftsmenList.findIndex(c => c.id.toUpperCase() === oldId.toUpperCase());
     if (index === -1) return res.status(404).json({ error: 'Craftsman not found' });
@@ -267,23 +257,45 @@ router.put('/:id', async (req, res) => {
 
 // DELETE craftsman
 router.delete('/:id', async (req, res) => {
-  try { 
+  try {
     await ensureDbConnected();
-    const index = craftsmenList.findIndex(c => c.id === req.params.id);
-    if (index === -1) return res.status(404).json({ error: 'Craftsman not found' });
+    await syncCraftsmenFromDb(true);
+    const wanted = String(req.params.id || '').toUpperCase();
+    const index = craftsmenList.findIndex(c => String(c.id).toUpperCase() === wanted);
 
-    const removed = craftsmenList.splice(index, 1);
-    saveCraftsmenToDisk(); // Permanent save to disk file!
-
+    // Delete from MongoDB even if this serverless instance did not have him in memory
+    let dbDeleted = 0;
     if (mongoose.connection.readyState === 1) {
       try {
-        await Craftsman.deleteOne({ id: req.params.id });
+        const r = await Craftsman.deleteOne({ id: req.params.id });
+        dbDeleted = (r && r.deletedCount) || 0;
+        if (!dbDeleted && index !== -1) {
+          const r2 = await Craftsman.deleteOne({ id: craftsmenList[index].id });
+          dbDeleted = (r2 && r2.deletedCount) || 0;
+        }
       } catch (err) {
         console.log('MongoDB craftsman delete error:', err.message);
       }
     }
 
-    res.json({ success: true, message: 'Craftsman removed successfully', removed: removed[0] });
+    if (index === -1 && !dbDeleted) return res.status(404).json({ error: 'Craftsman not found' });
+
+    let removed = null;
+    if (index !== -1) {
+      removed = craftsmenList.splice(index, 1)[0];
+      saveCraftsmenToDisk(); // Permanent save to disk file (local only)
+    }
+
+    // Also drop him from the shared initialData list if it is a different array
+    try {
+      const initialData = require('../data/initialData');
+      if (initialData.craftsmenList && initialData.craftsmenList !== craftsmenList) {
+        const i2 = initialData.craftsmenList.findIndex(c => String(c.id).toUpperCase() === wanted);
+        if (i2 !== -1) initialData.craftsmenList.splice(i2, 1);
+      }
+    } catch (e) {}
+
+    res.json({ success: true, message: 'Craftsman removed successfully', removed });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete craftsman: ' + err.message });
   }
