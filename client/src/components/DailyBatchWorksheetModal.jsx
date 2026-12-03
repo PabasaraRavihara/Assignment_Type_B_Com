@@ -499,7 +499,7 @@ export default function DailyBatchWorksheetModal({
               <span>HIGH-VOLUME BATCH SHOPFLOOR DISPATCH</span>
             </div>
             <h2 style={{ fontSize: '20px', color: '#fff', margin: '4px 0 0 0', fontFamily: 'var(--font-serif)' }}>
-              Daily 63-Bench Fast Production Worksheet
+              Daily {craftsmenCount}-Bench Fast Production Worksheet
             </h2>
             <p style={{ fontSize: '12px', color: '#94a3b8', margin: '2px 0 0 0' }}>
               Dispatch all 60+ active craftsmen at once in under 2 minutes. Eliminates typing 60 individual modal forms!
