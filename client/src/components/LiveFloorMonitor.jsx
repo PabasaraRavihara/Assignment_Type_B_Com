@@ -48,6 +48,7 @@ import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 export { FACTORY_BREAKS, formatMinutesToTime, timeStringToMinutes, getActiveBreak, calculateDynamicETA, getMetalScrapCeiling, calculateGoldWastageReconciliation, STANDARD_METALS, formatDurationMinutes };
 
 export default function LiveFloorMonitor({
+  const craftsmenCount = (craftsmen || []).length || 63;
   allocations,
   craftsmen,
   designs,
