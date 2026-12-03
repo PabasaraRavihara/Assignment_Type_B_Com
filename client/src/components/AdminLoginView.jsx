@@ -261,7 +261,7 @@ export default function AdminLoginView({ onLoginSuccess }) {
             margin: 0,
             lineHeight: '1.4'
           }}>
-            Enter your secure administrator password to unlock the {craftsmenCount}-bench production workshop.
+            Enter your secure administrator password to unlock the 63-bench production workshop.
           </p>
         </div>
 
