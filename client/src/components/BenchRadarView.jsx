@@ -1,13 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Clock, ArrowRightLeft } from 'lucide-react';
 import { buildRadar, buildReassignPayload } from '../utils/benchReallocation';
+import { MIN_FREE_OPTIONS, DEFAULT_MIN_FREE_MINUTES } from '../utils/benchFreeWindows';
+import { fmtMins, fmtClock } from '../utils/benchTimeline';
+
+const fmtMoment = (m, todayStr) => {
+  if (!m) return '';
+  const d = m.date === todayStr ? 'Today' : m.date;
+  const min = m.min >= 20 * 60 + 30 ? 7 * 60 : m.min;
+  return `${d} ${fmtClock(min)}`;
+};
 
 export default function BenchRadarView({ allocations = [], craftsmen = [], onUpdateAllocation }) {
   const [busyId, setBusyId] = useState(null);
-  const radar = useMemo(() => buildRadar(allocations, craftsmen), [allocations, craftsmen]);
+  const [minFree, setMinFree] = useState(DEFAULT_MIN_FREE_MINUTES);
+  const radar = useMemo(
+    () => buildRadar(allocations, craftsmen, undefined, minFree),
+    [allocations, craftsmen, minFree]
+  );
+  const todayStr = new Date().toLocaleDateString('en-CA');
 
   const assign = async (order, gap) => {
-    if (!window.confirm(`Move ${order.workOrder || order.id} to ${gap.craftsmanName} (${gap.gapStartDate})?`)) return;
+    const when = fmtMoment({ date: gap.gapStartDate, min: gap.gapStartMin ?? 420 }, todayStr);
+    if (!window.confirm(`Move ${order.workOrder || order.id} to ${gap.craftsmanName} (${when})?`)) return;
     setBusyId(order.id);
     try {
       await onUpdateAllocation(order.id, buildReassignPayload(gap));
@@ -78,13 +93,65 @@ export default function BenchRadarView({ allocations = [], craftsmen = [], onUpd
       )}
 
       {/* Idle Gap Radar */}
-      <h3 style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 6 }}>
-        <Clock size={16} /> Free Windows ({radar.gaps.length} benches with 2+ idle days)
+      {/* Free Soon: current order finishing within 4h */}
+      {radar.freeSoon.length > 0 && (
+        <section style={{ marginBottom: 20 }}>
+          <h3 style={{ color: '#a78bfa', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={16} /> Free Soon ({radar.freeSoon.length})
+          </h3>
+          {radar.freeSoon.map(f => (
+            <div key={f.craftsmanId} style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <strong style={{ color: '#d4af37' }}>{f.craftsmanId}</strong>
+                  <span style={{ color: '#f8fafc', marginLeft: 6 }}>{f.craftsmanName}</span>
+                  <span style={{ color: '#94a3b8', marginLeft: 8, fontSize: 11 }}>{f.skillTier}</span>
+                </div>
+                <span style={{ color: '#a78bfa', fontWeight: 'bold' }}>
+                  {f.currentWO} done in {fmtMins(f.minutesLeft)} · {fmtMoment(f.freeAt, todayStr)}
+                </span>
+              </div>
+              {f.suggestions.slice(0, 3).map(({ order, hours, etaDate }) => (
+                <div key={order.id} style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>
+                  <strong style={{ color: '#fef08a' }}>{order.workOrder || order.id}</strong>
+                  <span style={{ marginLeft: 6 }}>{hours.toFixed(1)}h · due {order.dueDate || 'n/a'} · now ETA {etaDate}</span>
+                  <span style={{ marginLeft: 6, color: '#a78bfa' }}>
+                    (starts after {f.currentWO} finishes)
+                  </span>
+                  <button
+                    style={{ ...btn, marginLeft: 8, padding: '3px 8px' }}
+                    disabled={busyId === order.id}
+                    onClick={() => assign(order, {
+                      craftsmanId: f.craftsmanId, craftsmanName: f.craftsmanName,
+                      gapStartDate: f.freeAt.date, gapStartMin: f.freeAt.min
+                    })}
+                  >
+                    Queue after current
+                  </button>
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
+
+      <h3 style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <Clock size={16} /> Free Windows ({radar.gaps.length})
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: '#94a3b8', fontWeight: 400 }}>
+          Min free:&nbsp;
+          <select
+            value={minFree}
+            onChange={e => setMinFree(Number(e.target.value))}
+            style={{ background: '#0f172a', color: '#f8fafc', border: '1px solid #334155', borderRadius: 4, padding: '2px 6px' }}
+          >
+            {MIN_FREE_OPTIONS.map(o => <option key={o.minutes} value={o.minutes}>{o.label}</option>)}
+          </select>
+        </span>
       </h3>
 
       {radar.gaps.length === 0 && (
         <div style={{ ...card, color: '#94a3b8', textAlign: 'center', padding: 24 }}>
-          No bench has a free window of 2+ days. All benches are fully booked.
+          No bench has a free window of {MIN_FREE_OPTIONS.find(o => o.minutes === minFree)?.label}+ right now. Try a lower "Min free".
         </div>
       )}
 
@@ -106,7 +173,9 @@ export default function BenchRadarView({ allocations = [], craftsmen = [], onUpd
               </span>
             </div>
             <span style={{ color: '#4ade80', fontWeight: 'bold' }}>
-              {g.freeDays} days free · {g.gapStartDate} → {g.gapEndDate}
+              {g.freeMinutes === Infinity
+                ? `Free from ${fmtMoment(g.from, todayStr)} · nothing queued`
+                : `${fmtMins(g.freeMinutes)} free · ${fmtMoment(g.from, todayStr)} → ${fmtMoment(g.to, todayStr)}`}
             </span>
           </div>
 
