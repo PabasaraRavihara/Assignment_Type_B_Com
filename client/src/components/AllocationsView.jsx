@@ -38,6 +38,8 @@ import {
   getInProgressOrderForCraftsman
 } from '../utils/floorTiming';
 import { getCraftingMethodInfo } from '../utils/craftingRoutes';
+import SmartInsertModal from './SmartInsertModal';
+import { previewSmartInsert } from '../utils/benchSmartInsert';
 import { getDesignDisplayImage, getLuxuryJewellerySvg } from '../utils/designImages';
 import { QrCode, Printer, X, Camera } from 'lucide-react';
 
@@ -51,6 +53,7 @@ export default function AllocationsView({
   clientShops = [],
   targetDate,
   onAddAllocation, 
+  onReorderQueue,
   onUpdateAllocation, 
   onDeleteAllocation, 
   onClearAllAllocations,
@@ -128,6 +131,10 @@ export default function AllocationsView({
   const [goldIssuedGrams, setGoldIssuedGrams] = useState('');
   const [dispatchGoldReturned, setDispatchGoldReturned] = useState('');
   const [dueDate, setDueDate] = useState('');
+  // Smart Insert what-if dialog: { preview, workOrder, resolve }
+  const [smartInsertDlg, setSmartInsertDlg] = useState(null);
+  const askSmartInsert = (preview, workOrder) =>
+    new Promise(resolve => setSmartInsertDlg({ preview, workOrder, resolve }));
   // Gold the craftsman still holds is used on his new orders automatically (can be untick per order)
   const [useGoldOffset, setUseGoldOffset] = useState(true);
   const [isUrgent, setIsUrgent] = useState(false);
@@ -506,8 +513,33 @@ const handleSubmit = async (e) => {
       isUrgent
     };
 
+    // Smart Insert: for a normal order WITH a due date on a bench that already has open orders,
+    // show every queue position vs due dates and let the supervisor choose.
+    let chosen = null;
+    if (!isUrgent && dueDate && !payload.actualHours) {
+      const preview = previewSmartInsert(allocations, finalCraftsmanId, {
+        workOrder: baseWorkOrder,
+        skillTier: selectedCraftsman?.skillTier || 'Grade B',
+        assumedHours: assumed,
+        dueDate,
+        date: resolvedDate,
+        orderGivenTime: effDispatchTime || '08:30',
+        dispatchTime: effDispatchTime || '08:30'
+      });
+      if (preview.options.length > 1) {
+        chosen = await askSmartInsert(preview, baseWorkOrder);
+        if (chosen === 'CANCEL') return;
+      }
+    }
+
     if (!(await pauseCurrentForUrgent())) return;
-    await onAddAllocation(payload);
+    const created = await onAddAllocation(payload);
+    if (chosen && chosen !== 'FIFO' && created?.id && onReorderQueue) {
+      await onReorderQueue(chosen.sequenceIds.map((id, i) => ({
+        id: id === '__NEW__' ? created.id : id,
+        queueRank: i + 1
+      })));
+    }
   }
 
   setShowModal(false);
@@ -1422,6 +1454,16 @@ const handlePrintBatchOf = (alloc) => {
           onClose={() => setPrintingSlipOrder(null)}
           order={printingSlipOrder}
           designs={designs}
+        />
+      )}
+
+      {smartInsertDlg && (
+        <SmartInsertModal
+          preview={smartInsertDlg.preview}
+          workOrder={smartInsertDlg.workOrder}
+          onConfirm={(opt) => { smartInsertDlg.resolve(opt); setSmartInsertDlg(null); }}
+          onFifo={() => { smartInsertDlg.resolve('FIFO'); setSmartInsertDlg(null); }}
+          onCancel={() => { smartInsertDlg.resolve('CANCEL'); setSmartInsertDlg(null); }}
         />
       )}
 
