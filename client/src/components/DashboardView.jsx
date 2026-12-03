@@ -25,6 +25,7 @@ import {
 } from '../utils/floorTiming';
 
 export default function DashboardView({ 
+  const craftsmenCount = (craftsmen || []).length || 63;
   metrics, 
   loading, 
   craftsmen, 
