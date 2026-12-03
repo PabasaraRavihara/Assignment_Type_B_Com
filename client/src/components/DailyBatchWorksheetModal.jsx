@@ -27,6 +27,7 @@ import VisualDesignPickerModal from './VisualDesignPickerModal';
 import { getDesignDisplayImage } from '../utils/designImages';
 
 export default function DailyBatchWorksheetModal({ 
+  const craftsmenCount = (craftsmen || []).length || 63;
   craftsmen, 
   designs, 
   leaves, 
