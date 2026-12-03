@@ -17,7 +17,7 @@ export default function OpeningSplashScreen({
     const textStages = [
       { at: 15, text: 'Initializing Ashadi Executive Session...' },
       { at: 35, text: 'Connecting Ashadi Workshop Cloud (MongoDB)...' },
-      { at: 60, text: 'Loading {craftsmenCount} Benches & Real-time Allocations...' },
+      { at: 60, text: 'Loading 63 Benches & Real-time Allocations...' },
       { at: 82, text: 'Syncing Jewellery SMT Standards & Gold Ceilings...' },
       { at: 96, text: user ? `Welcome, ${user.name || 'Executive Admin'} • Opening Floor...` : 'Ashadi Jewellers Workshop Ready • Opening...' }
     ];
