@@ -39,6 +39,8 @@ import {
 } from '../utils/floorTiming';
 import { getCraftingMethodInfo } from '../utils/craftingRoutes';
 import SmartInsertModal from './SmartInsertModal';
+import CraftsmanRecommendPanel from './CraftsmanRecommendPanel';
+import { recommendCraftsmen } from '../utils/benchRecommend';
 import { previewSmartInsert } from '../utils/benchSmartInsert';
 import { getDesignDisplayImage, getLuxuryJewellerySvg } from '../utils/designImages';
 import { QrCode, Printer, X, Camera } from 'lucide-react';
@@ -131,6 +133,8 @@ export default function AllocationsView({
   const [goldIssuedGrams, setGoldIssuedGrams] = useState('');
   const [dispatchGoldReturned, setDispatchGoldReturned] = useState('');
   const [dueDate, setDueDate] = useState('');
+  // Recommend craftsman panel (results of recommendCraftsmen, or null)
+  const [recoResult, setRecoResult] = useState(null);
   // Smart Insert what-if dialog: { preview, workOrder, resolve }
   const [smartInsertDlg, setSmartInsertDlg] = useState(null);
   const askSmartInsert = (preview, workOrder) =>
@@ -543,6 +547,7 @@ const handleSubmit = async (e) => {
   }
 
   setShowModal(false);
+  setRecoResult(null);
   setCustomAssumedHours('');
   setDispatchActualHours('');
   setGoldIssuedGrams('');
@@ -1698,15 +1703,44 @@ const handlePrintBatchOf = (alloc) => {
               {/* Craftsman & Base Metal Selection */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
-                    Select Craftsman (63 Benches)
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <label style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', margin: 0 }}>
+                      Select Craftsman (63 Benches)
+                    </label>
+                    {!isSuiteDispatch && !isUrgent && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = (designs || []).find(x => x.code === designCode);
+                          setRecoResult(recommendCraftsmen(allocations, craftsmen, leaves, {
+                            workOrder: workOrder || 'NEW-ORDER',
+                            designTier: d?.skillTier || 'Grade B',
+                            assumedHours: customAssumedHours ? parseFloat(customAssumedHours) : calculatedAssumedHours,
+                            dueDate: dueDate || null,
+                            date: dispatchDate,
+                            time: dispatchTime || '08:30'
+                          }));
+                        }}
+                        style={{ background: 'transparent', border: 'none', color: '#38bdf8', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
+                      >
+                        ★ Recommend craftsman
+                      </button>
+                    )}
+                  </div>
                   <SearchableSelect
                     options={(craftsmen || []).map(c => ({ value: c.id, label: `${c.id} - ${c.name} (${c.skillTier})` }))}
                     value={craftsmanId}
                     onChange={(v) => setCraftsmanId(v)}
                     placeholder="Search craftsman by name or ID..."
                   />
+                  {recoResult && !isSuiteDispatch && (
+                    <CraftsmanRecommendPanel
+                      reco={recoResult}
+                      selectedId={craftsmanId}
+                      onUse={(id) => { setCraftsmanId(id); setRecoResult(null); }}
+                      onClose={() => setRecoResult(null)}
+                    />
+                  )}
                 </div>
 
                 <div style={{ display: isSuiteDispatch ? 'none' : undefined }}>
