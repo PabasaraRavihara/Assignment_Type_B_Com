@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Clock, ArrowRightLeft } from 'lucide-react';
 import { buildRadar, buildReassignPayload } from '../utils/benchReallocation';
+import { buildRanksAfterMove } from '../utils/benchSmartInsert';
 import { MIN_FREE_OPTIONS, DEFAULT_MIN_FREE_MINUTES } from '../utils/benchFreeWindows';
 import { fmtMins, fmtClock } from '../utils/benchTimeline';
 
@@ -11,7 +12,7 @@ const fmtMoment = (m, todayStr) => {
   return `${d} ${fmtClock(min)}`;
 };
 
-export default function BenchRadarView({ allocations = [], craftsmen = [], onUpdateAllocation }) {
+export default function BenchRadarView({ allocations = [], craftsmen = [], onUpdateAllocation, onReorderQueue }) {
   const [busyId, setBusyId] = useState(null);
   const [minFree, setMinFree] = useState(DEFAULT_MIN_FREE_MINUTES);
   const radar = useMemo(
@@ -25,7 +26,12 @@ export default function BenchRadarView({ allocations = [], craftsmen = [], onUpd
     if (!window.confirm(`Move ${order.workOrder || order.id} to ${gap.craftsmanName} (${when})?`)) return;
     setBusyId(order.id);
     try {
-      await onUpdateAllocation(order.id, buildReassignPayload(gap));
+      const payload = buildReassignPayload(gap);
+      // queueRank: null => a moved order never keeps the rank it had on its old bench
+      await onUpdateAllocation(order.id, { ...payload, queueRank: null });
+      // If the new bench already uses manual ranks, re-number it so the order lands inside the gap
+      const ranks = buildRanksAfterMove(allocations, gap.craftsmanId, order, payload);
+      if (ranks && onReorderQueue) await onReorderQueue(ranks);
     } finally {
       setBusyId(null);
     }
