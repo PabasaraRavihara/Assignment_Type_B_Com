@@ -21,7 +21,7 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
   const today = new Date().toISOString().split('T')[0];
   const todayLeaves = (leaves || []).filter(l => l.date === today);
   const todayHoursLost = todayLeaves.reduce((sum, l) => sum + (l.hoursDeducted || 13.0), 0);
-  const totalCraftsmen = craftsmen.length || 63;
+  const totalCraftsmen = craftsmen.length || {craftsmenCount};
   const activeToday = Math.max(0, totalCraftsmen - todayLeaves.length);
   const adjustedCapacityToday = parseFloat((totalCraftsmen * 13.0 - todayHoursLost).toFixed(1));
 
@@ -101,7 +101,7 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
             <span>Craftsman Attendance & Leave Management</span>
           </h1>
           <p className="executive-subtitle">
-            Record craftsman absences to dynamically adjust daily plant capacity (<strong>63 Benches × 13h = 819 Gross Hours</strong>).
+            Record craftsman absences to dynamically adjust daily plant capacity (<strong>{craftsmenCount} Benches × 13h = 819 Gross Hours</strong>).
             Identifies approved leaves so they are not mistaken for workshop delays.
           </p>
         </div>
@@ -288,7 +288,7 @@ export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeav
             <form onSubmit={handleSubmit}>
               <div style={{ marginBottom: '14px' }}>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '6px' }}>
-                  Select Craftsman (From 63 Benches)
+                  Select Craftsman (From {craftsmenCount} Benches)
                 </label>
                 <select 
                   style={{ width: '100%' }}
