@@ -93,7 +93,11 @@ router.post('/', async (req, res) => {
     const { name, empNo, skillTier, specialization, nvqLevel, id } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
 
-    let newId = id ? id.trim().toUpperCase() : `C${String(craftsmenList.length + 1).padStart(3, '0')}`;
+   const maxNum = craftsmenList.reduce((m, c) => {
+  const n = parseInt(String(c.id).replace(/\D/g, ''), 10);
+  return n > m ? n : m;
+}, 0);
+let newId = id ? id.trim().toUpperCase() : `C${String(maxNum + 1).padStart(3, '0')}`;
 
     // Validate that newId is unique
     const conflict = craftsmenList.find(c => c.id.toUpperCase() === newId);
@@ -122,12 +126,11 @@ router.post('/', async (req, res) => {
     craftsmenList.push(newCraftsman);
     saveCraftsmenToDisk(); // Permanent save to disk
 
-    try {
-      const initialData = require('../data/initialData');
-      if (initialData && Array.isArray(initialData.craftsmenList)) {
-        initialData.craftsmenList.push(newCraftsman);
-      }
-    } catch (e) {}
+   const initialData = require('../data/initialData');
+if (initialData.craftsmenList !== craftsmenList &&
+    !initialData.craftsmenList.some(c => c.id === newCraftsman.id)) {
+  initialData.craftsmenList.push(newCraftsman);
+}
 
     if (mongoose.connection.readyState === 1) {
       try {
