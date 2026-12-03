@@ -580,7 +580,7 @@ export const evaluateDueDateSLA = (order, todayStr) => {
 };
 
 /**
- * NEW FEATURE 01B: Bench Idle-Gap Scanner across all 63 Craftsmen
+ * NEW FEATURE 01B: Bench Idle-Gap Scanner across all Craftsmen
  * Detects empty date windows (e.g. Nov 24 to Dec 01 = 8 Days Free) between orders
  * or from referenceDateStr until the craftsman's next scheduled order.
  */
@@ -589,7 +589,7 @@ export const computeCraftsmanIdleGaps = (allocations = [], craftsmen = [], refer
   const scheduleMap = computeCraftsmanSchedules(allocations);
   const gaps = [];
 
-  (craftsmen || []).slice(0, 63).forEach(c => {
+  (craftsmen || []).forEach(c => {
     const cId = c.id;
     const cOrders = (allocations || [])
       .filter(a => (a.craftsmanId || '').toLowerCase() === (cId || '').toLowerCase())
@@ -677,7 +677,7 @@ export const computeCraftsmanIdleGaps = (allocations = [], craftsmen = [], refer
 export const computeCraftsmanGoldHoldings = (allocations = [], craftsmen = [], goldTx = []) => {
   const holdingsMap = new Map();
 
-  (craftsmen || []).slice(0, 63).forEach(c => {
+  (craftsmen || []).forEach(c => {
     holdingsMap.set((c.id || '').toUpperCase(), {
       craftsmanId: c.id,
       craftsmanName: c.name,
