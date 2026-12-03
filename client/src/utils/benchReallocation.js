@@ -1,4 +1,5 @@
-import { computeCraftsmanSchedules, computeCraftsmanIdleGaps, evaluateDueDateSLA } from './floorTiming';
+import { computeCraftsmanSchedules, evaluateDueDateSLA, formatMinutesToTime, addDaysToDateStr } from './floorTiming';
+import { computeFreeWindows, computeFreeSoon, DEFAULT_MIN_FREE_MINUTES } from './benchFreeWindows';
 
 const TIER = { 'Grade A': 3, 'Grade B': 2, 'Grade C': 1 };
 const today0 = () => new Date().toISOString().split('T')[0];
@@ -24,21 +25,39 @@ export const suggestForGap = (gap, backlog = []) =>
   backlog
     .filter(b => (b.order.craftsmanId || '').toLowerCase() !== (gap.craftsmanId || '').toLowerCase())
     .filter(b => (TIER[gap.skillTier] || 2) >= (TIER[b.order.skillTier] || 2))
-    .filter(b => b.hours <= gap.availableWorkHours)
-    .filter(b => b.meta.isQueued || b.meta.benchStartDate > gap.gapStartDate)
+    .filter(b => b.hours * 60 <= (gap.freeMinutes ?? gap.availableWorkHours * 60))
+    .filter(b => b.meta.isQueued || b.meta.benchStartDate > gap.gapStartDate ||
+      (b.meta.benchStartDate === gap.gapStartDate && b.meta.benchStartMin > (gap.gapStartMin ?? 0)))
     .sort((a, b) => (a.order.dueDate || '9999').localeCompare(b.order.dueDate || '9999') || b.hours - a.hours);
 
-export const buildReassignPayload = (gap) => ({
-  craftsmanId: gap.craftsmanId,
-  date: gap.gapStartDate
-});
+// Same-day gaps (e.g. free from 2:00 PM) need a start time too, otherwise the scheduler
+// would put the order at the front of the queue instead of inside the gap.
+export const buildReassignPayload = (gap) => {
+  let date = gap.gapStartDate;
+  let min = Math.max(gap.gapStartMin ?? 420, 420);
+  if (min >= 20 * 60 + 30) { date = addDaysToDateStr(date, 1); min = 420; }
+  return {
+    craftsmanId: gap.craftsmanId,
+    date,
+    orderGivenTime: formatMinutesToTime(min)
+  };
+};
 
-export const buildRadar = (allocations, craftsmen, todayStr = today0()) => {
+export const buildRadar = (allocations, craftsmen, todayStr = today0(), minFreeMinutes = DEFAULT_MIN_FREE_MINUTES) => {
   const backlog = getBacklogOrders(allocations, todayStr);
-  const gaps = computeCraftsmanIdleGaps(allocations, craftsmen, todayStr)
-    .filter(g => g.freeDays >= 2);
+  const gaps = computeFreeWindows(allocations, craftsmen, minFreeMinutes);
+  const freeSoon = computeFreeSoon(allocations, craftsmen, 240).map(f => ({
+    ...f,
+    // window opens only after the current order finishes, so label it that way in the UI
+    suggestions: suggestForGap({
+      craftsmanId: f.craftsmanId, skillTier: f.skillTier,
+      gapStartDate: f.freeAt.date, gapStartMin: f.freeAt.min,
+      freeMinutes: f.windowMinutes
+    }, backlog)
+  }));
   return {
     backlog,
+    freeSoon,
     gaps: gaps.map(g => ({ ...g, suggestions: suggestForGap(g, backlog) })),
     alerts: allocations
       .map(o => ({ o, sla: evaluateDueDateSLA(o, todayStr) }))
