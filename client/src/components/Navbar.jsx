@@ -25,7 +25,7 @@ import { useGoldRates, loadSharedGoldRates, syncMarketRate, getRateStatus, forma
 export default function Navbar({ 
   activeTab, 
   setActiveTab, 
-  craftsmenCount = 63, 
+  craftsmenCount = {craftsmenCount}, 
   todayAbsentCount = 3,
   adminUser,
   currentTheme = 'obsidian',
