@@ -48,7 +48,6 @@ import { QrCode, Printer, X, Camera } from 'lucide-react';
 export { STANDARD_METALS, getMetalScrapCeiling, calculateDynamicETA, timeStringToMinutes };
 
 export default function AllocationsView({ 
-  const craftsmenCount = (craftsmen || []).length || 63;
   allocations, 
   craftsmen, 
   designs, 
@@ -65,6 +64,7 @@ export default function AllocationsView({
   onDeleteClientShop,
   goldTransactions = []
 }) {
+  const craftsmenCount = (craftsmen || []).length || 63;
   const [showModal, setShowModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [showBatchPrintModal, setShowBatchPrintModal] = useState(false);
@@ -940,7 +940,7 @@ const handlePrintBatchOf = (alloc) => {
             className="btn-ghost-secondary btn-fast-worksheet" 
             onClick={() => setShowBatchModal(true)}
             style={{ borderColor: '#d4af37', color: '#fef08a', background: 'rgba(212, 175, 55, 0.15)' }}
-            title="Fast spreadsheet entry for all {craftsmenCount} benches at once"
+            title={`Fast spreadsheet entry for all ${craftsmenCount} benches at once`}
           >
             <Zap size={16} color="#d4af37" />
             <span>⚡ Fast {craftsmenCount}-Bench Batch Worksheet</span>
