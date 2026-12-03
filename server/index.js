@@ -174,7 +174,7 @@ app.get('/api', (req, res) => {
 
 app.get('/', (req, res) => {
   res.redirect('/api');
-});
+}); 
 
 // Health check
 app.get('/api/health', (req, res) => {
