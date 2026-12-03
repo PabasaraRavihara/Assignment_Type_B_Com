@@ -952,18 +952,27 @@ export const getScheduledAllocationsForDate = (allocations = [], targetDateStr, 
     const foundSlice = (etaData.dailyBreakdown || []).find(d => d.dateStr === targetDateStr);
     const isGivenOnDate = a.date === targetDateStr;
 
-    if (!foundSlice && !isGivenOnDate) {
+    // Carry-over: an order that is still NOT completed after its planned finish date stays on the
+    // floor map of every later date (up to today) as OVERDUE until it is marked completed.
+    const isCarriedOverdue = !foundSlice && !isGivenOnDate
+      && !isCompleted && !isQueued
+      && !!etaData.targetDate
+      && targetDateStr > etaData.targetDate
+      && targetDateStr <= todayStr;
+
+    if (!foundSlice && !isGivenOnDate && !isCarriedOverdue) {
       return;
     }
 
+    // Carried-over days add no new planned hours (avoids double counting in daily totals)
     const effectiveHours = foundSlice
       ? foundSlice.workHours
-      : (isGivenOnDate && isQueued ? 0 : budgetedHours);
+      : (isCarriedOverdue ? 0 : (isGivenOnDate && isQueued ? 0 : budgetedHours));
 
     const dayIndexInOrder = foundSlice ? (foundSlice.dayOffset + 1) : 1;
     const isRollover = foundSlice
       ? (foundSlice.dayOffset > 0 || benchStartDate !== a.date)
-      : false;
+      : isCarriedOverdue;
     const dueDateSLA = evaluateDueDateSLA(a, todayStr);
 
     result.push({
@@ -992,6 +1001,7 @@ export const getScheduledAllocationsForDate = (allocations = [], targetDateStr, 
       punctualityLabel: meta.punctualityLabel,
       punctualityColor: meta.punctualityColor,
       isCompleted,
+      isCarriedOverdue,
       dueDateSLA
     });
   });
