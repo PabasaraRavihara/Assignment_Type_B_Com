@@ -726,9 +726,27 @@ export default function App() {
       setTimeout(() => {
         loadData();
       }, 350);
+      return res.data;
     } catch (err) {
       console.error('Failed to add allocation', err);
       alert('Notice: Could not dispatch order: ' + formatApiError(err));
+    }
+  };
+
+  // Smart Insert: save manual queue positions for one craftsman's orders in one call
+  const handleReorderQueue = async (ranks) => {
+    if (!Array.isArray(ranks) || ranks.length === 0) return;
+    try {
+      await api.put('/allocations/queue-order', { ranks });
+      const rankById = new Map(ranks.map(r => [String(r.id), r.queueRank]));
+      setAllocations(prev => {
+        const updated = prev.map(a => (rankById.has(String(a.id)) ? { ...a, queueRank: rankById.get(String(a.id)) } : a));
+        try { localStorage.setItem('ashadi_cached_allocations', JSON.stringify(updated)); } catch (e) {}
+        return updated;
+      });
+    } catch (err) {
+      console.error('Failed to save queue order', err);
+      alert('Notice: Could not save queue order: ' + formatApiError(err));
     }
   };
 
@@ -1049,6 +1067,7 @@ export default function App() {
               clientShops={clientShops}
               targetDate={targetFloorDate}
               onAddAllocation={handleAddAllocation}
+              onReorderQueue={handleReorderQueue}
               onUpdateAllocation={handleUpdateAllocation}
               onDeleteAllocation={handleDeleteAllocation}
               onClearAllAllocations={handleClearAllAllocations}
@@ -1079,6 +1098,7 @@ export default function App() {
             <BenchRadarView
               allocations={allocations}
               craftsmen={craftsmen}
+              onReorderQueue={handleReorderQueue}
               onUpdateAllocation={handleUpdateAllocation}
             />
           )}
