@@ -154,7 +154,7 @@ app.get('/api', (req, res) => {
     system: 'Ashadi Jewellers — Labour Cost & Production Management System API',
     status: 'online',
     version: '2.1.0',
-    craftsmenHeadcount: 63,
+    craftsmenHeadcount: craftsmenList.length,
     database: mongoose.connection.readyState === 1 ? 'MongoDB Atlas (Connected)' : 'In-Memory / File Mode',
     endpoints: {
       metrics: 'http://localhost:5000/api/dashboard/metrics',
@@ -181,7 +181,7 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
     system: 'Ashadi Jewellers Labour Cost & Production Management System',
-    craftsmenHeadcount: 63,
+    craftsmenHeadcount: craftsmenList.length,
     database: mongoose.connection.readyState === 1 ? 'MongoDB Atlas Connected' : 'In-Memory Resilient Mode',
     timestamp: new Date().toISOString()
   });
