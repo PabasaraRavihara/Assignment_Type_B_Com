@@ -267,10 +267,11 @@ export const computeCraftsmanSchedules = (allocations = []) => {
 
   byCraftsman.forEach((orders) => {
     const sorted = [...orders].sort((x, y) => {
-      // Manual position (Smart Insert) wins over date/time; unranked orders keep natural order.
+      // Manual position (Smart Insert): ranked orders first (by rank), unranked after them in natural order.
       const rX = x.queueRank, rY = y.queueRank;
       const hasX = rX !== null && rX !== undefined, hasY = rY !== null && rY !== undefined;
-      if (hasX && hasY && rX !== rY) return rX - rY;
+      if (hasX && hasY) { if (rX !== rY) return rX - rY; }
+      else if (hasX !== hasY) return hasX ? -1 : 1;
       const dX = x.date || '9999-12-31';
       const dY = y.date || '9999-12-31';
       if (dX !== dY) return dX.localeCompare(dY);
