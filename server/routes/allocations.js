@@ -781,6 +781,40 @@ router.post(['/auto-populate-shift', '/auto-shift-populate'], async (req, res) =
   }
 });
 
+// PUT bulk queue order (Smart Insert). Sets queueRank only - no time-log sync / other side effects.
+// Must stay ABOVE router.put('/:id') so "queue-order" is not treated as an id.
+router.put('/queue-order', async (req, res) => {
+  try {
+    await ensureDbConnected();
+    const ranks = (Array.isArray(req.body.ranks) ? req.body.ranks : [])
+      .map(r => ({ id: String(r.id), queueRank: Number(r.queueRank) }))
+      .filter(r => r.id && Number.isFinite(r.queueRank));
+    if (ranks.length === 0) return res.status(400).json({ error: 'ranks[] with {id, queueRank} is required.' });
+
+    const rankById = new Map(ranks.map(r => [r.id, r.queueRank]));
+    const list = getAllocations();
+    let updatedCount = 0;
+    list.forEach(a => {
+      if (rankById.has(String(a.id))) { a.queueRank = rankById.get(String(a.id)); updatedCount++; }
+    });
+    saveAllocationsToDisk();
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await Allocation.bulkWrite(ranks.map(r => ({
+          updateOne: { filter: { id: r.id }, update: { $set: { queueRank: r.queueRank } } }
+        })));
+      } catch (err) {
+        console.log('MongoDB queue-order notice:', err.message);
+      }
+    }
+    res.json({ ok: true, updated: updatedCount, requested: ranks.length });
+  } catch (err) {
+    console.error('Error in PUT /allocations/queue-order:', err);
+    res.status(500).json({ error: 'Failed to save queue order: ' + err.message });
+  }
+});
+
 // PUT update any field of an allocation (Full edit capability with Guaranteed Upsert Fallback)
 router.put('/:id', async (req, res) => {
   try {
