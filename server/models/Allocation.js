@@ -47,6 +47,8 @@ const allocationSchema = new mongoose.Schema({
   goldOffsetGrams: { type: Number, default: 0 },
   netGoldIssuedGrams: { type: Number, default: null },
   pausedMinutes: { type: Number, default: 0 },
+  // Manual queue position (lower = earlier). null = natural date/time order. Set by Smart Insert.
+  queueRank: { type: Number, default: null },
   isUrgent: { type: Boolean, default: false },
   pausedForUrgent: { type: Boolean, default: false },
   pausedWorkedMins: { type: Number, default: 0 },
