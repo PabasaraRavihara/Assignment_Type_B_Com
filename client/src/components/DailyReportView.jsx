@@ -74,7 +74,7 @@ export default function DailyReportView({
   // 4. Compute Comprehensive Day Metrics
   const metrics = useMemo(() => {
     const activeLeavesCount = dayLeaves.length;
-    const activeBenches = Math.max(0, 63 - activeLeavesCount);
+    const activeBenches = Math.max(0, (craftsmen?.length || 63) - activeLeavesCount);
     const totalOrders = dayAllocations.length;
     const completedOrders = dayAllocations.filter(a => a.status === 'Completed' || a.actualHours !== null).length;
     const inProgressOrders = totalOrders - completedOrders;
