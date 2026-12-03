@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar, UserX, Plus, CheckCircle2, AlertTriangle, Clock, Users, Trash2, ShieldCheck, HeartPulse } from 'lucide-react';
 
 export default function LeavesView({ leaves, craftsmen, onAddLeave, onDeleteLeave, metrics }) {
+  const craftsmenCount = (craftsmen || []).length || 63;
   const [showModal, setShowModal] = useState(false);
   const [craftsmanId, setCraftsmanId] = useState(craftsmen && craftsmen[0] ? craftsmen[0].id : '');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
