@@ -267,7 +267,7 @@ router.put('/:id', async (req, res) => {
 
 // DELETE craftsman
 router.delete('/:id', async (req, res) => {
-  try {
+  try { 
     await ensureDbConnected();
     const index = craftsmenList.findIndex(c => c.id === req.params.id);
     if (index === -1) return res.status(404).json({ error: 'Craftsman not found' });
