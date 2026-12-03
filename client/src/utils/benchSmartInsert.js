@@ -4,7 +4,7 @@
  * (computeCraftsmanSchedules) on each simulated queue and compare ETA vs due date.
  * Nothing is saved here - callers get a preview + the exact PUT payloads (queueRank) to apply.
  */
-import { computeCraftsmanSchedules } from './floorTiming';
+import { computeCraftsmanSchedules, timeStringToMinutes } from './floorTiming';
 
 const keyOf = (o) => o.id || o._id || o.workOrder;
 const isDone = (o) =>
@@ -106,6 +106,30 @@ export const previewSmartInsert = (allocations, craftsmanId, newOrder) => {
     a.lateCount - b.lateCount || a.tightCount - b.tightCount || a.shiftedCount - b.shiftedCount || b.position - a.position)[0] || null;
 
   return { options, recommended, locked, anyFeasible: options.some(o => o.ok) };
+};
+
+/**
+ * After an order is MOVED to another bench (Radar "Assign here"): if that bench already uses manual ranks,
+ * re-number its whole queue in the natural (date/time) order so the moved order lands inside its gap.
+ * Returns [{id, queueRank}] for PUT /allocations/queue-order, or null when the bench has no manual ranks.
+ */
+export const buildRanksAfterMove = (allocations, destCraftsmanId, moved, patch = {}) => {
+  const same = (a) => (a.craftsmanId || '').toLowerCase() === (destCraftsmanId || '').toLowerCase();
+  const movedKey = keyOf(moved);
+  if (!allocations.some(a => same(a) && a.queueRank !== null && a.queueRank !== undefined)) return null;
+
+  // Existing manual order stays exactly as it is...
+  const queue = getCraftsmanQueue(allocations.filter(a => keyOf(a) !== movedKey), destCraftsmanId);
+  // ...and the moved order is slotted in by its start moment (before the first order that starts later).
+  const mDate = patch.date || moved.date;
+  const mMin = timeStringToMinutes(patch.orderGivenTime || patch.dispatchTime || moved.orderGivenTime || moved.dispatchTime, 420);
+  let at = queue.findIndex(q =>
+    !(q.meta.isCompleted || isDone(q.order)) &&
+    (q.meta.benchStartDate > mDate || (q.meta.benchStartDate === mDate && q.meta.benchStartMin > mMin)));
+  if (at === -1) at = queue.length;
+  const ids = queue.map(q => keyOf(q.order));
+  ids.splice(at, 0, movedKey);
+  return ids.map((id, i) => ({ id, queueRank: i + 1 }));
 };
 
 /**
