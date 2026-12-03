@@ -939,10 +939,10 @@ const handlePrintBatchOf = (alloc) => {
             className="btn-ghost-secondary btn-fast-worksheet" 
             onClick={() => setShowBatchModal(true)}
             style={{ borderColor: '#d4af37', color: '#fef08a', background: 'rgba(212, 175, 55, 0.15)' }}
-            title="Fast spreadsheet entry for all 63 benches at once"
+            title="Fast spreadsheet entry for all {craftsmenCount} benches at once"
           >
             <Zap size={16} color="#d4af37" />
-            <span>⚡ Fast 63-Bench Batch Worksheet</span>
+            <span>⚡ Fast {craftsmenCount}-Bench Batch Worksheet</span>
           </button>
           <button 
             className="btn-gold-primary" 
@@ -1705,7 +1705,7 @@ const handlePrintBatchOf = (alloc) => {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                     <label style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', margin: 0 }}>
-                      Select Craftsman (63 Benches)
+                      Select Craftsman ({craftsmenCount} Benches)
                     </label>
                     {!isSuiteDispatch && !isUrgent && (
                       <button
@@ -3773,7 +3773,7 @@ const handlePrintBatchOf = (alloc) => {
         </div>
       )}
 
-      {/* Fast 63-Bench Batch Worksheet Modal */}
+      {/* Fast {craftsmenCount}-Bench Batch Worksheet Modal */}
       {showBatchModal && (
         <DailyBatchWorksheetModal
           craftsmen={craftsmen}
