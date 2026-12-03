@@ -25,7 +25,6 @@ import {
 } from '../utils/floorTiming';
 
 export default function DashboardView({ 
-  const craftsmenCount = (craftsmen || []).length || 63;
   metrics, 
   loading, 
   craftsmen, 
@@ -40,6 +39,7 @@ export default function DashboardView({
   onReloadData,
   onDateChange
 }) {
+  const craftsmenCount = (craftsmen || []).length || 63;
   const liveGoldRates = useGoldRates();
   // Bench alert counts (Paused / Late / Urgent) - details live in the Bench Timeline tab
   const benchAlerts = useMemo(
@@ -711,7 +711,7 @@ export default function DashboardView({
 
     if (!hasOrders) return baseLeak;
 
-    const wf = dayData?.workforce || { activeCraftsmen: {craftsmenCount} };
+    const wf = dayData?.workforce || { activeCraftsmen: craftsmenCount };
     // Use liveEarnedHours to strictly reflect day's partitioned shift output (e.g. 9.0h today, 3.0h tomorrow)
     const earned = (liveEarnedHours > 0 || dayAllocations.length > 0) ? liveEarnedHours : (baseLeak.earnedStandardHours || 0);
     const grossOnSite = baseLeak.grossOnSiteHours !== undefined ? Number(baseLeak.grossOnSiteHours) : (wf.activeCraftsmen * 13.0);
@@ -1230,7 +1230,7 @@ export default function DashboardView({
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '9px 16px', boxShadow: '0 0 16px rgba(212, 175, 55, 0.35)' }}
             >
               <Zap size={15} />
-              <span>{autoPopulating ? 'Populating {craftsmenCount} Benches...' : '⚡ Auto-Populate Full {craftsmenCount}-Bench Shift'}</span>
+              <span>{autoPopulating ? `Populating ${craftsmenCount} Benches...` : `⚡ Auto-Populate Full ${craftsmenCount}-Bench Shift`}</span>
             </button>
           )}
           <button
@@ -2534,7 +2534,7 @@ export default function DashboardView({
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '8px 16px', marginTop: '6px' }}
                 >
                   <Zap size={14} />
-                  <span>{autoPopulating ? 'Populating...' : '⚡ Auto-Populate {craftsmenCount}-Bench Shift for this Date'}</span>
+                  <span>{autoPopulating ? 'Populating...' : `⚡ Auto-Populate ${craftsmenCount}-Bench Shift for this Date`}</span>
                 </button>
               </div>
             ) : (
