@@ -14,7 +14,7 @@ const craftsmenFilePath = path.join(__dirname, '../data/craftsmenData.js');
 const saveCraftsmenToDisk = () => {
   try {
     const content = `// All 63 verified workshop craftsmen for Ashadi Jewellers
-// Ordered strictly by Seniority / Employee Number (Lowest Employ No. First)
+// Ordered strictly by Seniority / Employee Number (Lowest Employ No. First) 
 const craftsmenList = ${JSON.stringify(craftsmenList, null, 2)};
 
 module.exports = craftsmenList;
