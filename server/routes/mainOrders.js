@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const MainOrder = require('../models/MainOrder');
+const MainDeptItem = require('../models/MainDeptItem');
 const { ensureDbConnected } = require('../db');
 
 const ACTIVE = new Set(['pending', 'in_progress']);
@@ -25,6 +26,32 @@ router.post('/bulk', requireSyncKey, async (req, res) => {
   }));
   const r = await MainOrder.bulkWrite(ops);
   res.json({ received: orders.length, upserted: r.upsertedCount, modified: r.modifiedCount });
+});
+
+
+// POST /api/main-orders/dept-items/bulk  { items: [...] }  -> upsert by key
+router.post('/dept-items/bulk', requireSyncKey, async (req, res) => {
+  const ok = await ensureDbConnected();
+  if (!ok || mongoose.connection.readyState !== 1) return res.status(503).json({ error: 'Database not connected.' });
+  const items = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!items.length) return res.json({ upserted: 0 });
+  const ops = items.filter(i => i && i.key).map(i => ({
+    updateOne: { filter: { key: String(i.key) }, update: { $set: { ...i, key: String(i.key) } }, upsert: true }
+  }));
+  const r = await MainDeptItem.bulkWrite(ops);
+  res.json({ received: items.length, upserted: r.upsertedCount, modified: r.modifiedCount });
+});
+
+// GET /api/main-orders/dept-items?days=30&dept=2
+router.get('/dept-items', async (req, res) => {
+  await ensureDbConnected();
+  if (mongoose.connection.readyState !== 1) return res.json([]);
+  const days = Math.min(parseInt(req.query.days, 10) || 30, 120);
+  const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  const q = { orderDate: { $gte: cutoff } };
+  if (req.query.dept) q.deptId = String(req.query.dept);
+  const list = await MainDeptItem.find(q).sort({ orderDate: -1 }).limit(5000).lean();
+  res.json(list);
 });
 
 // GET /api/main-orders?status=active&dept=Casting
