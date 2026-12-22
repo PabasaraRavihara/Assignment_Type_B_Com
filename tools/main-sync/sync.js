@@ -179,6 +179,22 @@ async function fetchFlow(id) {
   };
 }
 
+// POST json with retry (Vercel cold start / DB reconnect can answer 503 on the first call)
+async function pushJson(url, payload) {
+  let res;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
+      body: JSON.stringify(payload),
+    });
+    if (res.status !== 503 && res.status < 500) return res;
+    console.log(`  (HTTP ${res.status}, retry ${attempt}/4 in 4s...)`);
+    await sleep(4000);
+  }
+  return res;
+}
+
 // ---------- main sync ----------
 function loadSnap() {
   try { return JSON.parse(fs.readFileSync(SNAP, "utf8")); } catch { return {}; }
@@ -233,11 +249,7 @@ async function runOnce() {
     // send in batches of 15 so the request stays small
     for (let i = 0; i < changed.length; i += 15) {
       const batch = changed.slice(i, i + 15);
-      const res = await fetch(PUSH_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
-        body: JSON.stringify({ orders: batch }),
-      });
+      const res = await pushJson(PUSH_URL, { orders: batch });
       console.log(`  push ${i + 1}-${i + batch.length} -> HTTP ${res.status}`);
       if (!res.ok) {
         pushed = false;
@@ -348,11 +360,7 @@ async function syncDeptItems() {
     const url = PUSH_URL.replace(/\/bulk$/, "/dept-items/bulk");
     for (let i = 0; i < changed.length; i += 100) {
       const batch = changed.slice(i, i + 100);
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
-        body: JSON.stringify({ items: batch }),
-      });
+      const res = await pushJson(url, { items: batch });
       console.log(`  dept push ${i + 1}-${i + batch.length} -> HTTP ${res.status}`);
       if (!res.ok) { ok = false; console.log("  body:", (await res.text()).slice(0, 300)); break; }
     }
