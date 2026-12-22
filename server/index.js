@@ -18,6 +18,7 @@ const leavesRouter = require('./routes/leaves');
 const reportsRouter = require('./routes/reports');
 const clientShopsRouter = require('./routes/clientShops');
 const authRouter = require('./routes/auth');
+const mainOrdersRouter = require('./routes/mainOrders');
 const { syncAdminFromAtlas } = require('./data/adminStore');
 const { syncCraftsmenFromDb } = require('./data/craftsmenSync');
 
@@ -150,7 +151,8 @@ app.use('/api/client-shops', clientShopsRouter);
 app.use('/client-shops', clientShopsRouter);
 app.use('/api/auth', authRouter);
 app.use('/auth', authRouter);
-
+app.use('/api/main-orders', mainOrdersRouter);
+app.use('/main-orders', mainOrdersRouter);
 // Root and API entrypoints
 app.get('/api', (req, res) => {
   res.status(200).json({
