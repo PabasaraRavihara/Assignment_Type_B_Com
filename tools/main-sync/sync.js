@@ -131,7 +131,8 @@ async function fetchAllListRows() {
 // ---------- order flow ----------
 const toMinutes = (s) => {
   const m = String(s || "").match(/(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i);
-  return m ? (parseInt(m[1] || 0, 10) * 60 + parseInt(m[2] || 0, 10)) : null;
+  if (!m || (!m[1] && !m[2])) return null;
+  return parseInt(m[1] || 0, 10) * 60 + parseInt(m[2] || 0, 10);
 };
 
 async function fetchFlow(id) {
@@ -207,8 +208,7 @@ async function runOnce() {
     if (!old || old.hash !== rec.hash) changed.push(rec);
   }
 
-  fs.writeFileSync(SNAP, JSON.stringify(next, null, 2));
-  console.log(`  saved ${Object.keys(next).length} orders -> orders_snapshot.json | changed: ${changed.length}`);
+  console.log(`  fetched ${Object.keys(next).length} orders | changed: ${changed.length}`);
 
   // department summary (what is where right now)
   const byDept = {};
@@ -226,13 +226,30 @@ async function runOnce() {
     Object.fromEntries(Object.entries(byDept).map(([k, v]) => [k, { items: v.items, pieces: v.pieces, "grams(approx)": +v.grams.toFixed(3) }]))
   );
 
+  let pushed = true;
   if (PUSH_URL && changed.length) {
-    const res = await fetch(PUSH_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
-      body: JSON.stringify({ orders: changed }),
-    });
-    console.log(`  push -> ${PUSH_URL}: HTTP ${res.status}`);
+    // send in batches of 15 so the request stays small
+    for (let i = 0; i < changed.length; i += 15) {
+      const batch = changed.slice(i, i + 15);
+      const res = await fetch(PUSH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
+        body: JSON.stringify({ orders: batch }),
+      });
+      console.log(`  push ${i + 1}-${i + batch.length} -> HTTP ${res.status}`);
+      if (!res.ok) {
+        pushed = false;
+        console.log("  push body:", (await res.text()).slice(0, 300));
+        break;
+      }
+    }
+  }
+  // snapshot is saved ONLY after a successful push, so failed pushes are retried next run
+  if (pushed) {
+    fs.writeFileSync(SNAP, JSON.stringify(next, null, 2));
+    console.log("  snapshot saved -> orders_snapshot.json");
+  } else {
+    console.log("  snapshot NOT saved (push failed), will retry next run");
   }
 }
 
