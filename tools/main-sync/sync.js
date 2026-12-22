@@ -1,0 +1,247 @@
+/**
+ * Main system (cloudbuzz) -> snapshot / your API sync worker.
+ *
+ * READ-ONLY: only calls login, get-data, load-order-flow.
+ *
+ * Usage (Windows cmd):
+ *   set MAIN_USER=...
+ *   set MAIN_PASS=...
+ *   node sync.js            -> one run, writes orders_snapshot.json
+ *   node sync.js --watch    -> repeats every INTERVAL_SEC (default 180)
+ *
+ * Optional env:
+ *   PUSH_URL   e.g. http://localhost:5000/api/main-orders/bulk  (step 2, not needed yet)
+ *   PUSH_KEY   shared secret sent as x-api-key
+ *   INTERVAL_SEC (default 180)
+ */
+const fs = require("fs");
+const path = require("path");
+
+const BASE = "https://ashadiv1.cloudbuzz.lk";
+const USER = process.env.MAIN_USER;
+const PASS = process.env.MAIN_PASS;
+const PUSH_URL = process.env.PUSH_URL || "";
+const PUSH_KEY = process.env.PUSH_KEY || "";
+const INTERVAL = (parseInt(process.env.INTERVAL_SEC, 10) || 180) * 1000;
+const SNAP = path.join(__dirname, "orders_snapshot.json");
+const ACTIVE = new Set(["pending", "in_progress"]); // flow is re-fetched every run for these
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let cookie = "";
+
+// ---------- login / http ----------
+async function login() {
+  if (!USER || !PASS) throw new Error("MAIN_USER / MAIN_PASS set karala nehe");
+  const res = await fetch(`${BASE}/admin/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ username: USER, password: PASS }),
+    redirect: "manual",
+  });
+  cookie = (res.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+  if (!cookie) throw new Error("Login fail: session cookie nehe");
+}
+
+// JSON request; if session expired (non-JSON/redirect) login again once.
+async function mainJson(url, opts = {}, retry = true) {
+  const res = await fetch(url, {
+    ...opts,
+    redirect: "manual",
+    headers: { ...(opts.headers || {}), Cookie: cookie, "X-Requested-With": "XMLHttpRequest" },
+  });
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (retry) {
+      await login();
+      return mainJson(url, opts, false);
+    }
+    throw new Error(`JSON nemei (HTTP ${res.status}) ${url}`);
+  }
+}
+
+// ---------- order list (DataTables) ----------
+function listBody(start, length) {
+  const p = new URLSearchParams();
+  p.set("draw", "1");
+  const orderable = [false, true, true, true, true, true, true, false];
+  for (let i = 0; i < 8; i++) {
+    p.set(`columns[${i}][data]`, String(i));
+    p.set(`columns[${i}][name]`, "");
+    p.set(`columns[${i}][searchable]`, "true");
+    p.set(`columns[${i}][orderable]`, String(orderable[i]));
+    p.set(`columns[${i}][search][value]`, "");
+    p.set(`columns[${i}][search][regex]`, "false");
+  }
+  p.set("order[0][column]", "2");
+  p.set("order[0][dir]", "desc");
+  p.set("start", String(start));
+  p.set("length", String(length));
+  p.set("search[value]", "");
+  p.set("search[regex]", "false");
+  p.set("filter_order_no", "");
+  p.set("filter_date_from", "");
+  p.set("filter_date_to", "");
+  return p;
+}
+
+const stripTags = (s) => String(s || "").replace(/<[^>]*>/g, "").trim();
+const isoDate = (dmy) => {
+  const m = String(dmy || "").match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+};
+
+function parseListRow(r) {
+  const h = String(r[0] || "");
+  const id = (h.match(/value="(\d+)"/) || [])[1];
+  const orderNo = (h.match(/data-order-no="([^"]*)"/) || [])[1];
+  const status = (h.match(/data-status="([^"]*)"/) || [])[1];
+  if (!id) return null;
+  return {
+    id,
+    orderNo: orderNo || null,
+    status: status || stripTags(r[7]).toLowerCase().replace(/\s+/g, "_"),
+    customerOrderId: stripTags(r[1]),
+    orderDate: isoDate(r[2]),
+    customer: stripTags(r[3]),
+    orderType: stripTags(r[4]),
+    itemsText: stripTags(r[5]),
+    dueDate: isoDate(r[6]),
+  };
+}
+
+async function fetchAllListRows() {
+  const out = [];
+  const length = 100;
+  for (let start = 0; ; start += length) {
+    const j = await mainJson(`${BASE}/order-management/get-data`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: listBody(start, length),
+    });
+    const rows = (j.data || []).map(parseListRow).filter(Boolean);
+    out.push(...rows);
+    if (!rows.length || out.length >= (j.recordsFiltered || 0)) break;
+    await sleep(300);
+  }
+  return out;
+}
+
+// ---------- order flow ----------
+const toMinutes = (s) => {
+  const m = String(s || "").match(/(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i);
+  return m ? (parseInt(m[1] || 0, 10) * 60 + parseInt(m[2] || 0, 10)) : null;
+};
+
+async function fetchFlow(id) {
+  const j = await mainJson(`${BASE}/order-management/load-order-flow`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ id }),
+  });
+  if (!j.success || !j.flow) throw new Error(`flow fail id=${id}`);
+  const f = j.flow;
+  const timeline = (f.timeline || []).map((t) => ({
+    stage: t.stage,
+    dept: String(t.label || "").trim(),
+    time: t.time,
+    type: t.type,
+    item: t.item,
+    orderItemId: t.order_item_id || null,
+    receivedWeightG: t.received_weight != null ? Number(t.received_weight) : null,
+  }));
+  const items = (f.items || [])
+    .filter((i) => String(i.is_deleted) !== "1")
+    .map((i) => ({
+      orderItemId: String(i.id),
+      name: String(i.item_name || "").trim(),
+      qty: Number(i.quantity),
+      weightG: i.weight != null ? Number(i.weight) : null,
+      estimatedTime: i.estimated_time,
+      estimatedMinutes: toMinutes(i.estimated_time),
+      complexity: i.complexity_name || null,
+      currentDept: String(i.current_dept_name || "").trim() || null,
+      itemStatus: i.item_status,
+      deptItemStatus: i.dept_item_status,
+      originDept: String(i.department_name || "").trim() || null,
+    }));
+  const moves = timeline.filter((t) => t.type && t.type.startsWith("dept_"));
+  return {
+    approvedAt: f.order.approved_at || null,
+    createdAt: f.order.created_at || null,
+    items,
+    timeline,
+    lastMovementAt: moves.length ? moves[moves.length - 1].time : null,
+  };
+}
+
+// ---------- main sync ----------
+function loadSnap() {
+  try { return JSON.parse(fs.readFileSync(SNAP, "utf8")); } catch { return {}; }
+}
+
+async function runOnce() {
+  if (!cookie) await login();
+  const started = new Date();
+  const rows = await fetchAllListRows();
+  console.log(`[${started.toLocaleTimeString()}] list: ${rows.length} orders`);
+
+  const prev = loadSnap();
+  const next = {};
+  const changed = [];
+
+  for (const r of rows) {
+    const old = prev[r.id];
+    const needFlow = ACTIVE.has(r.status) || !old || !old.items;
+    let flow = old ? { items: old.items, timeline: old.timeline, approvedAt: old.approvedAt, createdAt: old.createdAt, lastMovementAt: old.lastMovementAt } : null;
+    if (needFlow) {
+      try { flow = await fetchFlow(r.id); } catch (e) { console.log("  skip", r.id, e.message); }
+      await sleep(250); // gentle on the main system
+    }
+    if (!flow) continue;
+    const rec = { ...r, ...flow, syncedAt: new Date().toISOString() };
+    const sig = JSON.stringify({ ...rec, syncedAt: 0 });
+    rec.hash = require("crypto").createHash("md5").update(sig).digest("hex");
+    next[r.id] = rec;
+    if (!old || old.hash !== rec.hash) changed.push(rec);
+  }
+
+  fs.writeFileSync(SNAP, JSON.stringify(next, null, 2));
+  console.log(`  saved ${Object.keys(next).length} orders -> orders_snapshot.json | changed: ${changed.length}`);
+
+  // department summary (what is where right now)
+  const byDept = {};
+  for (const o of Object.values(next)) {
+    if (!ACTIVE.has(o.status)) continue;
+    for (const it of o.items) {
+      const d = it.currentDept || "(unassigned)";
+      byDept[d] = byDept[d] || { items: 0, pieces: 0, grams: 0 };
+      byDept[d].items += 1;
+      byDept[d].pieces += it.qty || 0;
+      byDept[d].grams += (it.weightG || 0) * (it.qty || 1);
+    }
+  }
+  console.table(
+    Object.fromEntries(Object.entries(byDept).map(([k, v]) => [k, { items: v.items, pieces: v.pieces, "grams(approx)": +v.grams.toFixed(3) }]))
+  );
+
+  if (PUSH_URL && changed.length) {
+    const res = await fetch(PUSH_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
+      body: JSON.stringify({ orders: changed }),
+    });
+    console.log(`  push -> ${PUSH_URL}: HTTP ${res.status}`);
+  }
+}
+
+(async () => {
+  const watch = process.argv.includes("--watch");
+  do {
+    try { await runOnce(); } catch (e) { console.error("Sync error:", e.message); }
+    if (watch) await sleep(INTERVAL);
+  } while (watch);
+})();
+
+module.exports = { parseListRow, toMinutes };
