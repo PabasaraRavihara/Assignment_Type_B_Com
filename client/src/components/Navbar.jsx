@@ -204,6 +204,13 @@ export default function Navbar({
             <Clock size={14} />
             <span>Idle Radar</span>
           </button>
+                      <button 
+            className={`nav-pill-btn ${activeTab === 'mainorders' ? 'active' : ''}`}
+            onClick={() => setActiveTab('mainorders')}
+          >
+            <Clock size={14} />
+            <span>Main Orders</span>
+          </button>
           <button 
             className={`nav-pill-btn ${activeTab === 'tracker' ? 'active' : ''}`}
             onClick={() => setActiveTab('tracker')}
