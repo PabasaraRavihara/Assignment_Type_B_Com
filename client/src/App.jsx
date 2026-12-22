@@ -7,6 +7,7 @@ import DesignsView from './components/DesignsView';
 import AllocationsView from './components/AllocationsView';
 import BenchRadarView from './components/BenchRadarView';
 import BenchTimelineView from './components/BenchTimelineView';
+import MainOrdersView from './components/MainOrdersView';
 import GoldLedgerView from './components/GoldLedgerView';
 import TimeTrackerView from './components/TimeTrackerView';
 import ReportHubView from './components/ReportHubView';
@@ -1102,6 +1103,7 @@ export default function App() {
               onUpdateAllocation={handleUpdateAllocation}
             />
           )}
+                    {activeTab === 'mainorders' && <MainOrdersView />}
           {activeTab === 'tracker' && (
             <TimeTrackerView
               timeLogs={timeLogs}
