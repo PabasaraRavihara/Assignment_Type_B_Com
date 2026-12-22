@@ -24,6 +24,8 @@ const PUSH_URL = process.env.PUSH_URL || "";
 const PUSH_KEY = process.env.PUSH_KEY || "";
 const INTERVAL = (parseInt(process.env.INTERVAL_SEC, 10) || 180) * 1000;
 const SNAP = path.join(__dirname, "orders_snapshot.json");
+const DEPT_SNAP = path.join(__dirname, "dept_snapshot.json");
+const DAYS_BACK = parseInt(process.env.DAYS_BACK, 10) || 30;   // how far back department items are read
 const ACTIVE = new Set(["pending", "in_progress"]); // flow is re-fetched every run for these
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -253,12 +255,118 @@ async function runOnce() {
   }
 }
 
+
+// ---------- department items (get-department-data) ----------
+function deptBody(dept, start, length) {
+  const p = new URLSearchParams();
+  p.set("draw", "1");
+  const orderable = [false, false, true, true, true, true, true, false, false];
+  for (let i = 0; i < 9; i++) {
+    p.set(`columns[${i}][data]`, String(i));
+    p.set(`columns[${i}][name]`, "");
+    p.set(`columns[${i}][searchable]`, "true");
+    p.set(`columns[${i}][orderable]`, String(orderable[i]));
+    p.set(`columns[${i}][search][value]`, "");
+    p.set(`columns[${i}][search][regex]`, "false");
+  }
+  p.set("order[0][column]", "2");
+  p.set("order[0][dir]", "desc");
+  p.set("start", String(start));
+  p.set("length", String(length));
+  p.set("search[value]", "");
+  p.set("search[regex]", "false");
+  p.set("department_id", String(dept));
+  p.set("filter_order_no", "");
+  p.set("filter_status", "");
+  p.set("filter_date_from", "");
+  p.set("filter_date_to", "");
+  return p;
+}
+
+function parseDeptRow(r, deptId, deptName) {
+  const h = String(r[0] || "");
+  const g = (re) => (h.match(re) || [])[1] || null;
+  const itemId = g(/data-item-id="(\d+)"/);
+  if (!itemId) return null;
+  return {
+    key: `${deptId}-${itemId}`,
+    deptId: String(deptId),
+    deptName,
+    orderId: g(/data-order-id="(\d+)"/),
+    itemId,
+    coid: stripTags(r[2]),
+    orderDate: isoDate(stripTags(r[3])),
+    customer: stripTags(r[4]),
+    type: stripTags(r[5]),
+    item: stripTags(r[6]),
+    craftsman: stripTags(r[7]).replace(/\s+/g, " ") || "-",
+    status: stripTags(r[8]),
+  };
+}
+
+async function fetchDeptItems() {
+  const dj = await mainJson(`${BASE}/order-management/get-departments`);
+  const depts = (dj.departments || []).map((d) => ({ id: String(d.id), name: String(d.name).trim() }));
+  const cutoff = new Date(Date.now() - DAYS_BACK * 86400000).toISOString().slice(0, 10);
+  const out = [];
+  for (const d of depts) {
+    for (let page = 0; page < 40; page++) {
+      const j = await mainJson(`${BASE}/order-management/get-department-data`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: deptBody(d.id, page * 100, 100),
+      });
+      const rows = (j.data || []).map((r) => parseDeptRow(r, d.id, d.name)).filter(Boolean);
+      const recent = rows.filter((r) => r.orderDate && r.orderDate >= cutoff);
+      out.push(...recent);
+      if (!rows.length || !recent.length || (page + 1) * 100 >= (j.recordsFiltered || 0)) break;
+      await sleep(250);
+    }
+    await sleep(250);
+  }
+  return out;
+}
+
+async function syncDeptItems() {
+  const items = await fetchDeptItems();
+  let prev = {};
+  try { prev = JSON.parse(fs.readFileSync(DEPT_SNAP, "utf8")); } catch {}
+  const next = {}, changed = [];
+  for (const it of items) {
+    it.syncedAt = new Date().toISOString();
+    it.hash = require("crypto").createHash("md5").update(JSON.stringify({ ...it, syncedAt: 0 })).digest("hex");
+    next[it.key] = it.hash;
+    if (prev[it.key] !== it.hash) changed.push(it);
+  }
+  const byDept = {};
+  items.forEach((i) => { const k = `${i.deptName} / ${i.status}`; byDept[k] = (byDept[k] || 0) + 1; });
+  console.log(`  dept items (last ${DAYS_BACK} days): ${items.length} | changed: ${changed.length}`);
+  console.table(byDept);
+
+  let ok = true;
+  if (PUSH_URL && changed.length) {
+    const url = PUSH_URL.replace(/\/bulk$/, "/dept-items/bulk");
+    for (let i = 0; i < changed.length; i += 100) {
+      const batch = changed.slice(i, i + 100);
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": PUSH_KEY },
+        body: JSON.stringify({ items: batch }),
+      });
+      console.log(`  dept push ${i + 1}-${i + batch.length} -> HTTP ${res.status}`);
+      if (!res.ok) { ok = false; console.log("  body:", (await res.text()).slice(0, 300)); break; }
+    }
+  }
+  if (ok) fs.writeFileSync(DEPT_SNAP, JSON.stringify({ ...prev, ...next }));
+}
+
 (async () => {
   const watch = process.argv.includes("--watch");
   do {
     try { await runOnce(); } catch (e) { console.error("Sync error:", e.message); }
+    try { await syncDeptItems(); } catch (e) { console.error("Dept sync error:", e.message); }
     if (watch) await sleep(INTERVAL);
   } while (watch);
 })();
 
-module.exports = { parseListRow, toMinutes };
+module.exports = { parseListRow, toMinutes, parseDeptRow };
