@@ -9,6 +9,7 @@ const mainDeptItemSchema = new mongoose.Schema({
   itemId: String,
   coid: String,           // customer order id shown in main system
   orderDate: String,      // ISO yyyy-mm-dd
+  dueDate: String,        // ISO yyyy-mm-dd (from the order; may be null until looked up)
   customer: String,
   type: String,           // Order | Stock | ...
   item: String,           // "Ring (x1)"
