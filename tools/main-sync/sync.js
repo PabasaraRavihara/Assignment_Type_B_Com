@@ -356,7 +356,10 @@ async function addDueDates(items) {
   try { cache = JSON.parse(fs.readFileSync(DUE_CACHE, "utf8")); } catch {}
   const active = new Set(["Pending", "Approved", "Assigned"]);
   const now = Date.now();
-  const need = [...new Set(items.filter((i) => active.has(i.status)).map((i) => i.orderId))]
+  const activeItems = items.filter((i) => active.has(i.status));
+  // Workshop (department 2) orders first, because the Workshop Board needs those due dates
+  const ordered = [...activeItems.filter((i) => i.deptId === "2"), ...activeItems.filter((i) => i.deptId !== "2")].map((i) => i.orderId);
+  const need = [...new Set(ordered)]
     .filter((id) => !cache[id] || now - cache[id].at > 6 * 3600 * 1000);   // new, or older than 6 h
   const MAX = 150;                                                         // per run, keeps each run short
   let n = 0;
