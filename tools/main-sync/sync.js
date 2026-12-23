@@ -41,7 +41,10 @@ async function login() {
     redirect: "manual",
   });
   cookie = (res.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
-  if (!cookie) throw new Error("Login fail: session cookie nehe");
+  const loc = res.headers.get("location") || "";
+  if (!cookie || !/dashboard/i.test(loc)) {
+    throw new Error("Login fail: username / password waradi wage (MAIN_USER / MAIN_PASS check karanna). Redirect: " + (loc || res.status));
+  }
 }
 
 // JSON request; if session expired (non-JSON/redirect) login again once.
@@ -207,6 +210,9 @@ async function runOnce() {
   console.log(`[${started.toLocaleTimeString()}] list: ${rows.length} orders`);
 
   const prev = loadSnap();
+  if (!rows.length && Object.keys(prev).length) {
+    throw new Error("Order list eka empty awa (login / permission prashnayak wenna puluwan). Snapshot eka wenas karanne nehe.");
+  }
   const next = {};
   const changed = [];
 
@@ -311,7 +317,7 @@ function parseDeptRow(r, deptId, deptName) {
     customer: stripTags(r[4]),
     type: stripTags(r[5]),
     item: stripTags(r[6]),
-    craftsman: stripTags(r[7]).replace(/\s+/g, " ") || "-",
+    craftsman: stripTags(r[7]).replace(/\s+/g, " ").replace(/\s*\d{2}-\d{2}-\d{4}.*$/, "").trim() || "-",
     status: stripTags(r[8]),
   };
 }
