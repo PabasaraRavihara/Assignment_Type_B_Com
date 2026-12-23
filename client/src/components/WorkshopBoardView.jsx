@@ -1,0 +1,215 @@
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import api from '../api';
+
+// Workshop Board: per craftsman queue (NOW / NEXT), overdue + today's work, TV mode with auto paging.
+// Data: GET /main-orders/dept-items?dept=2&days=30  (synced from the main system; refreshed every 30 s)
+
+const WORKSHOP_DEPT_ID = '2';
+const PER_PAGE = 12;
+const ROTATE_MS = 20000;
+
+const localIso = (d = new Date()) => d.toLocaleDateString('en-CA'); // yyyy-mm-dd in local time
+const dayDiff = (iso, today) => Math.round((new Date(iso + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+const qtyOf = (txt) => { const m = String(txt || '').match(/\(x(\d+)\)/i); return m ? parseInt(m[1], 10) : 1; };
+const cleanNames = (c) => String(c || '').split(',').map((n) => n.replace(/\s*\d{2}-\d{2}-\d{4}.*$/, '').trim()).filter((n) => n && n !== '-');
+const ago = (iso) => {
+  if (!iso) return 'never';
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+};
+
+const gold = '#fef08a';
+const card = { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(212,175,55,0.25)', borderRadius: 10, padding: 12 };
+
+function DueBadge({ due, today, big }) {
+  const fs = big ? 13 : 11;
+  if (!due) return <span style={{ fontSize: fs, color: '#64748b' }}>no due date</span>;
+  const d = dayDiff(due, today);
+  if (d < 0) return <span style={{ fontSize: fs, color: '#fff', background: '#dc2626', borderRadius: 4, padding: '1px 6px' }}>OVERDUE {-d}d</span>;
+  if (d === 0) return <span style={{ fontSize: fs, color: '#111', background: '#fbbf24', borderRadius: 4, padding: '1px 6px' }}>DUE TODAY</span>;
+  return <span style={{ fontSize: fs, color: '#94a3b8' }}>due {due.slice(5)} (in {d}d)</span>;
+}
+
+function Job({ it, label, color, today, big }) {
+  if (!it) {
+    return (
+      <div style={{ padding: '6px 8px', borderLeft: `3px solid ${color}55`, marginTop: 6, opacity: 0.45 }}>
+        <div style={{ fontSize: 10, color }}>{label}</div>
+        <div style={{ fontSize: big ? 14 : 12, color: '#94a3b8' }}>—</div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ padding: '6px 8px', borderLeft: `3px solid ${color}`, marginTop: 6, background: 'rgba(0,0,0,0.2)', borderRadius: 4 }}>
+      <div style={{ fontSize: 10, color, letterSpacing: 1 }}>{label}</div>
+      <div style={{ fontSize: big ? 17 : 14, color: '#f1f5f9', fontWeight: 700 }}>{it.coid}</div>
+      <div style={{ fontSize: big ? 14 : 12, color: '#cbd5e1' }}>{it.item}</div>
+      <div style={{ marginTop: 2 }}><DueBadge due={it.dueDate} today={today} big={big} /></div>
+    </div>
+  );
+}
+
+export default function WorkshopBoardView() {
+  const [items, setItems] = useState([]);
+  const [tv, setTv] = useState(false);
+  const [page, setPage] = useState(0);
+  const [clock, setClock] = useState(new Date());
+  const [q, setQ] = useState('');
+  const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api.get('/main-orders/dept-items', { params: { dept: WORKSHOP_DEPT_ID, days: 30 } });
+      if (Array.isArray(r.data)) setItems(r.data);
+      setError('');
+    } catch (e) {
+      setError('Server eka DB ekata connect wenawa (previous data penawa)...');
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { const t = setInterval(() => setClock(new Date()), 1000); return () => clearInterval(t); }, []);
+
+  const today = localIso(clock);
+
+  // queues per craftsman (only items that are on a bench = Assigned)
+  const people = useMemo(() => {
+    const m = {};
+    items.filter((i) => i.status === 'Assigned').forEach((i) => {
+      cleanNames(i.craftsman).forEach((n) => { (m[n] = m[n] || []).push(i); });
+    });
+    const byDue = (a, b) =>
+      (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31') ||
+      (a.orderDate || '').localeCompare(b.orderDate || '') ||
+      (parseInt(a.itemId, 10) || 0) - (parseInt(b.itemId, 10) || 0);
+    return Object.entries(m).map(([name, list]) => {
+      const queue = list.slice().sort(byDue);
+      const overdue = queue.filter((i) => i.dueDate && i.dueDate < today).length;
+      const dueToday = queue.filter((i) => i.dueDate === today).length;
+      return { name, queue, overdue, dueToday, pieces: queue.reduce((a, i) => a + qtyOf(i.item), 0) };
+    }).sort((a, b) => b.overdue - a.overdue || b.dueToday - a.dueToday || b.queue.length - a.queue.length || a.name.localeCompare(b.name));
+  }, [items, today]);
+
+  const filteredPeople = useMemo(() => {
+    const n = q.trim().toLowerCase();
+    return n ? people.filter((p) => p.name.toLowerCase().includes(n) || p.queue.some((i) => String(i.coid).toLowerCase().includes(n))) : people;
+  }, [people, q]);
+
+  const active = items.filter((i) => ['Pending', 'Approved', 'Assigned'].includes(i.status));
+  const overdueItems = active.filter((i) => i.dueDate && i.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const dueTodayItems = active.filter((i) => i.dueDate === today);
+  const orderedToday = items.filter((i) => i.orderDate === today);
+  const notAssigned = active.filter((i) => i.status !== 'Assigned');
+  const noDue = active.filter((i) => !i.dueDate).length;
+  const lastSync = items.reduce((m, i) => (i.syncedAt && i.syncedAt > m ? i.syncedAt : m), '');
+  const stale = lastSync && Date.now() - new Date(lastSync).getTime() > 20 * 60000;
+
+  // TV paging
+  const pages = Math.max(1, Math.ceil(filteredPeople.length / PER_PAGE));
+  useEffect(() => {
+    if (!tv) return undefined;
+    const t = setInterval(() => setPage((p) => (p + 1) % pages), ROTATE_MS);
+    return () => clearInterval(t);
+  }, [tv, pages]);
+  const shown = tv ? filteredPeople.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE) : filteredPeople;
+
+  // fullscreen
+  const enterTv = () => { setTv(true); setPage(0); try { document.documentElement.requestFullscreen?.(); } catch (e) { /* ignore */ } };
+  const exitTv = () => { setTv(false); try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch (e) { /* ignore */ } };
+  useEffect(() => {
+    const onFs = () => { if (!document.fullscreenElement) setTv(false); };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const kpi = (label, value, color) => (
+    <div style={{ ...card, minWidth: tv ? 170 : 130, textAlign: 'center' }}>
+      <div style={{ fontSize: tv ? 36 : 26, fontWeight: 800, color }}>{value}</div>
+      <div style={{ fontSize: tv ? 13 : 11, color: '#94a3b8', textTransform: 'uppercase' }}>{label}</div>
+    </div>
+  );
+
+  const listPanel = (title, color, list) => (
+    <div style={{ ...card, flex: 1, minWidth: 260 }}>
+      <div style={{ color, fontWeight: 700, fontSize: tv ? 15 : 13, marginBottom: 6 }}>{title} ({list.length})</div>
+      {!list.length && <div style={{ color: '#64748b', fontSize: 12 }}>None 🎉</div>}
+      {list.slice(0, tv ? 5 : 8).map((i) => (
+        <div key={i.key} style={{ fontSize: tv ? 14 : 12, color: '#e2e8f0', padding: '2px 0', display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+          <span><strong>{i.coid}</strong> · {i.item}</span>
+          <span style={{ color: '#fef08a' }}>{cleanNames(i.craftsman).join(', ') || <em style={{ color: '#94a3b8' }}>{i.status}</em>}</span>
+        </div>
+      ))}
+      {list.length > (tv ? 5 : 8) && <div style={{ fontSize: 11, color: '#94a3b8' }}>+{list.length - (tv ? 5 : 8)} more</div>}
+    </div>
+  );
+
+  const body = (
+    <div style={{ padding: tv ? 18 : 16, ...(tv ? { height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : {}) }}>
+      {/* header */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+        <h2 style={{ margin: 0, color: gold, fontSize: tv ? 30 : 22 }}>🛠 Workshop Board</h2>
+        <span style={{ color: stale ? '#fbbf24' : '#86efac', fontSize: 13 }}>{stale ? '⚠ ' : '● '}synced {ago(lastSync)}</span>
+        {error && <span style={{ color: '#fca5a5', fontSize: 12 }}>{error}</span>}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {!tv && <input style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 4, color: '#f1f5f9', padding: '6px 10px', fontSize: 12 }} placeholder="Search craftsman / order..." value={q} onChange={(e) => { setQ(e.target.value); }} />}
+          <span style={{ color: '#e2e8f0', fontSize: tv ? 22 : 14, fontVariantNumeric: 'tabular-nums' }}>{clock.toLocaleDateString('en-GB')} {clock.toLocaleTimeString('en-GB')}</span>
+          <button onClick={tv ? exitTv : enterTv} style={{ padding: '6px 12px', borderRadius: 14, border: '1px solid #d4af37', background: 'rgba(212,175,55,0.2)', color: gold, cursor: 'pointer', fontSize: 12 }}>
+            {tv ? '✕ Exit TV' : '📺 TV mode'}
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs */}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+        {kpi('Overdue items', overdueItems.length, overdueItems.length ? '#f87171' : '#4ade80')}
+        {kpi('Due today', dueTodayItems.length, '#fbbf24')}
+        {kpi('Ordered today', orderedToday.length, '#38bdf8')}
+        {kpi('On benches', people.reduce((a, p) => a + p.pieces, 0) + ' pcs', gold)}
+        {kpi('Craftsmen working', people.length, '#4ade80')}
+        {kpi('Waiting to assign', notAssigned.length, '#a78bfa')}
+        {noDue > 0 && kpi('Due date loading', noDue, '#64748b')}
+      </div>
+
+      {/* overdue / today lists */}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+        {listPanel('⏰ OVERDUE', '#f87171', overdueItems)}
+        {listPanel('📅 DUE TODAY', '#fbbf24', dueTodayItems)}
+        {listPanel('⏳ WAITING TO ASSIGN', '#a78bfa', notAssigned.slice().sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')))}
+      </div>
+
+      {/* craftsman cards */}
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+        <div style={{ color: '#94a3b8', fontSize: 12 }}>CRAFTSMAN QUEUES · NOW = first due · NEXT = after that</div>
+        {tv && pages > 1 && <div style={{ marginLeft: 'auto', color: '#94a3b8', fontSize: 12 }}>page {page + 1} / {pages}</div>}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${tv ? 300 : 250}px, 1fr))`, gap: 10, ...(tv ? { flex: 1, overflow: 'hidden', alignContent: 'start' } : {}) }}>
+        {!loaded && <div style={{ color: '#94a3b8' }}>Loading...</div>}
+        {loaded && !shown.length && <div style={{ color: '#94a3b8' }}>No assigned work found. (sync.js run wenawada balanna.)</div>}
+        {shown.map((p) => (
+          <div key={p.name} style={{ ...card, borderColor: p.overdue ? 'rgba(248,113,113,0.7)' : card.border }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <div style={{ color: gold, fontWeight: 800, fontSize: tv ? 20 : 16 }}>{p.name}</div>
+              <div style={{ marginLeft: 'auto', fontSize: 12, color: '#cbd5e1' }}>{p.queue.length} jobs · {p.pieces} pcs</div>
+            </div>
+            {p.overdue > 0 && <div style={{ fontSize: 11, color: '#f87171' }}>⏰ {p.overdue} overdue</div>}
+            <Job it={p.queue[0]} label="NOW" color="#4ade80" today={today} big={tv} />
+            <Job it={p.queue[1]} label="NEXT" color="#38bdf8" today={today} big={tv} />
+            {p.queue.length > 2 && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>+{p.queue.length - 2} more in queue</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (tv) {
+    return (
+      <div style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'radial-gradient(circle at top, #0f172a, #020617)', color: '#e2e8f0', overflow: 'hidden' }}>
+        {body}
+      </div>
+    );
+  }
+  return body;
+}
