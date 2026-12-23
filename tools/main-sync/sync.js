@@ -25,6 +25,9 @@ const PUSH_KEY = process.env.PUSH_KEY || "";
 const INTERVAL = (parseInt(process.env.INTERVAL_SEC, 10) || 180) * 1000;
 const SNAP = path.join(__dirname, "orders_snapshot.json");
 const DEPT_SNAP = path.join(__dirname, "dept_snapshot.json");
+const DUE_CACHE = path.join(__dirname, "due_cache.json");
+const DEPT_ONLY = (process.env.DEPT_ONLY || "").split(",").map((x) => x.trim()).filter(Boolean); // e.g. "2" = Workshop only (fast mode)
+const SKIP_ORDERS = process.env.SKIP_ORDERS === "1";                                              // skip the pending-orders part (fast mode)
 const DAYS_BACK = parseInt(process.env.DAYS_BACK, 10) || 30;   // how far back department items are read
 const ACTIVE = new Set(["pending", "in_progress"]); // flow is re-fetched every run for these
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -324,7 +327,8 @@ function parseDeptRow(r, deptId, deptName) {
 
 async function fetchDeptItems() {
   const dj = await mainJson(`${BASE}/order-management/get-departments`);
-  const depts = (dj.departments || []).map((d) => ({ id: String(d.id), name: String(d.name).trim() }));
+  const depts = (dj.departments || []).map((d) => ({ id: String(d.id), name: String(d.name).trim() }))
+    .filter((d) => !DEPT_ONLY.length || DEPT_ONLY.includes(d.id));
   const cutoff = new Date(Date.now() - DAYS_BACK * 86400000).toISOString().slice(0, 10);
   const out = [];
   for (const d of depts) {
@@ -345,8 +349,39 @@ async function fetchDeptItems() {
   return out;
 }
 
+
+// ---------- due dates (from order flow, cached: a due date rarely changes) ----------
+async function addDueDates(items) {
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(DUE_CACHE, "utf8")); } catch {}
+  const active = new Set(["Pending", "Approved", "Assigned"]);
+  const now = Date.now();
+  const need = [...new Set(items.filter((i) => active.has(i.status)).map((i) => i.orderId))]
+    .filter((id) => !cache[id] || now - cache[id].at > 6 * 3600 * 1000);   // new, or older than 6 h
+  const MAX = 150;                                                         // per run, keeps each run short
+  let n = 0;
+  for (const id of need.slice(0, MAX)) {
+    try {
+      const j = await mainJson(`${BASE}/order-management/load-order-flow`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ id }),
+      });
+      const o = j && j.flow && j.flow.order;
+      cache[id] = { dueDate: o && o.due_date ? o.due_date : null, status: o ? o.status : null, at: now };
+      n++;
+    } catch (e) { /* try again next run */ }
+    await sleep(250);
+  }
+  if (n) fs.writeFileSync(DUE_CACHE, JSON.stringify(cache));
+  const left = Math.max(0, need.length - MAX);
+  console.log(`  due dates: looked up ${n}${left ? `, ${left} more in the next runs` : ""}`);
+  items.forEach((i) => { i.dueDate = (cache[i.orderId] && cache[i.orderId].dueDate) || null; });
+}
+
 async function syncDeptItems() {
   const items = await fetchDeptItems();
+  await addDueDates(items);
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(DEPT_SNAP, "utf8")); } catch {}
   const next = {}, changed = [];
@@ -374,10 +409,28 @@ async function syncDeptItems() {
   if (ok) fs.writeFileSync(DEPT_SNAP, JSON.stringify({ ...prev, ...next }));
 }
 
+// Prevents two runs (fast + full scheduled tasks) from overlapping. A lock older than 10 min is ignored.
+const LOCK = path.join(__dirname, "sync.lock");
+function takeLock() {
+  try {
+    const age = Date.now() - fs.statSync(LOCK).mtimeMs;
+    if (age < 10 * 60 * 1000) return false;
+  } catch (e) { /* no lock */ }
+  fs.writeFileSync(LOCK, String(process.pid));
+  return true;
+}
+function dropLock() { try { fs.unlinkSync(LOCK); } catch (e) { /* ignore */ } }
+
 (async () => {
+  if (!process.argv.includes("--watch")) {
+    if (!takeLock()) { console.log("Another sync is still running, skipping this run."); process.exit(0); }
+    process.on("exit", dropLock);
+  }
+  if (!USER || !PASS) { console.error("MAIN_USER / MAIN_PASS set karala nehe"); process.exit(1); }
+  if (!cookie) { try { await login(); } catch (e) { console.error(e.message); process.exit(1); } }
   const watch = process.argv.includes("--watch");
   do {
-    try { await runOnce(); } catch (e) { console.error("Sync error:", e.message); }
+    if (!SKIP_ORDERS) { try { await runOnce(); } catch (e) { console.error("Sync error:", e.message); } }
     try { await syncDeptItems(); } catch (e) { console.error("Dept sync error:", e.message); }
     if (watch) await sleep(INTERVAL);
   } while (watch);
