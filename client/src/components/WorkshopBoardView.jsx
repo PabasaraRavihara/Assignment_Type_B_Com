@@ -10,6 +10,9 @@ const ROTATE_MS = 20000;
 
 const localIso = (d = new Date()) => d.toLocaleDateString('en-CA'); // yyyy-mm-dd in local time
 const dayDiff = (iso, today) => Math.round((new Date(iso + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+const WINDOWS = [[3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [0, 'All']];
+const loadWin = () => { try { const v = parseInt(localStorage.getItem('wb_window'), 10); return WINDOWS.some(([n]) => n === v) ? v : 3; } catch (e) { return 3; } };
 const qtyOf = (txt) => { const m = String(txt || '').match(/\(x(\d+)\)/i); return m ? parseInt(m[1], 10) : 1; };
 const cleanNames = (c) => String(c || '').split(',').map((n) => n.replace(/\s*\d{2}-\d{2}-\d{4}.*$/, '').trim()).filter((n) => n && n !== '-');
 const ago = (iso) => {
@@ -55,12 +58,13 @@ export default function WorkshopBoardView() {
   const [page, setPage] = useState(0);
   const [clock, setClock] = useState(new Date());
   const [q, setQ] = useState('');
+  const [win, setWin] = useState(loadWin);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const r = await api.get('/main-orders/dept-items', { params: { dept: WORKSHOP_DEPT_ID, days: 30 } });
+      const r = await api.get('/main-orders/dept-items', { params: { dept: WORKSHOP_DEPT_ID, days: 60 } });
       if (Array.isArray(r.data)) setItems(r.data);
       setError('');
     } catch (e) {
@@ -70,15 +74,23 @@ export default function WorkshopBoardView() {
     }
   }, []);
 
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 1000); return () => clearInterval(t); }, []);
 
   const today = localIso(clock);
+  const changeWin = (n) => { setWin(n); setPage(0); try { localStorage.setItem('wb_window', String(n)); } catch (e) { /* ignore */ } };
+
+  // Only work whose due date (or order date when there is no due date) is within the window is shown.
+  const cutoff = win ? addDays(today, -win) : '0000-00-00';
+  const windowItems = useMemo(
+    () => items.filter((i) => ((i.dueDate || i.orderDate || '9999') >= cutoff)),
+    [items, cutoff]
+  );
 
   // queues per craftsman (only items that are on a bench = Assigned)
   const people = useMemo(() => {
     const m = {};
-    items.filter((i) => i.status === 'Assigned').forEach((i) => {
+    windowItems.filter((i) => i.status === 'Assigned').forEach((i) => {
       cleanNames(i.craftsman).forEach((n) => { (m[n] = m[n] || []).push(i); });
     });
     const byDue = (a, b) =>
@@ -91,17 +103,19 @@ export default function WorkshopBoardView() {
       const dueToday = queue.filter((i) => i.dueDate === today).length;
       return { name, queue, overdue, dueToday, pieces: queue.reduce((a, i) => a + qtyOf(i.item), 0) };
     }).sort((a, b) => b.overdue - a.overdue || b.dueToday - a.dueToday || b.queue.length - a.queue.length || a.name.localeCompare(b.name));
-  }, [items, today]);
+  }, [windowItems, today]);
 
   const filteredPeople = useMemo(() => {
     const n = q.trim().toLowerCase();
     return n ? people.filter((p) => p.name.toLowerCase().includes(n) || p.queue.some((i) => String(i.coid).toLowerCase().includes(n))) : people;
   }, [people, q]);
 
-  const active = items.filter((i) => ['Pending', 'Approved', 'Assigned'].includes(i.status));
+  const isActive = (i) => ['Pending', 'Approved', 'Assigned'].includes(i.status);
+  const active = windowItems.filter(isActive);
+  const hiddenOld = items.filter((i) => isActive(i) && !windowItems.includes(i)).length;
   const overdueItems = active.filter((i) => i.dueDate && i.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const dueTodayItems = active.filter((i) => i.dueDate === today);
-  const orderedToday = items.filter((i) => i.orderDate === today);
+  const orderedToday = items.filter((i) => i.orderDate === today);   // not limited by the window
   const notAssigned = active.filter((i) => i.status !== 'Assigned');
   const noDue = active.filter((i) => !i.dueDate).length;
   const lastSync = items.reduce((m, i) => (i.syncedAt && i.syncedAt > m ? i.syncedAt : m), '');
@@ -171,6 +185,19 @@ export default function WorkshopBoardView() {
         {kpi('Craftsmen working', people.length, '#4ade80')}
         {kpi('Waiting to assign', notAssigned.length, '#a78bfa')}
         {noDue > 0 && kpi('Due date loading', noDue, '#64748b')}
+      </div>
+
+      {/* time window */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+        <span style={{ fontSize: 12, color: '#94a3b8' }}>Show work due since:</span>
+        {WINDOWS.map(([n, l]) => (
+          <button key={n} onClick={() => changeWin(n)} style={{
+            padding: '4px 10px', borderRadius: 14, fontSize: 12, cursor: 'pointer',
+            border: `1px solid ${win === n ? '#d4af37' : 'rgba(255,255,255,0.15)'}`,
+            background: win === n ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.04)', color: win === n ? gold : '#cbd5e1'
+          }}>{n ? `last ${l}` : l}</button>
+        ))}
+        {win > 0 && <span style={{ fontSize: 12, color: '#64748b' }}>({cutoff} onward · {hiddenOld} older open items hidden)</span>}
       </div>
 
       {/* overdue / today lists */}
