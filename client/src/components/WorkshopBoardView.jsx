@@ -13,6 +13,7 @@ const dayDiff = (iso, today) => Math.round((new Date(iso + 'T00:00:00') - new Da
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
 const WINDOWS = [[3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [0, 'All']];
 const loadWin = () => { try { const v = parseInt(localStorage.getItem('wb_window'), 10); return WINDOWS.some(([n]) => n === v) ? v : 3; } catch (e) { return 3; } };
+const loadSort = () => { try { return localStorage.getItem('wb_sort') === 'arrival' ? 'arrival' : 'due'; } catch (e) { return 'due'; } };
 const qtyOf = (txt) => { const m = String(txt || '').match(/\(x(\d+)\)/i); return m ? parseInt(m[1], 10) : 1; };
 const cleanNames = (c) => String(c || '').split(',').map((n) => n.replace(/\s*\d{2}-\d{2}-\d{4}.*$/, '').trim()).filter((n) => n && n !== '-');
 const ago = (iso) => {
@@ -59,6 +60,8 @@ export default function WorkshopBoardView() {
   const [clock, setClock] = useState(new Date());
   const [q, setQ] = useState('');
   const [win, setWin] = useState(loadWin);
+  const [sortMode, setSortMode] = useState(loadSort);
+  const [open, setOpen] = useState({});
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
 
@@ -78,6 +81,8 @@ export default function WorkshopBoardView() {
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 1000); return () => clearInterval(t); }, []);
 
   const today = localIso(clock);
+  const changeSort = (m) => { setSortMode(m); try { localStorage.setItem('wb_sort', m); } catch (e) { /* ignore */ } };
+  const toggleOpen = (name) => setOpen((o) => ({ ...o, [name]: !o[name] }));
   const changeWin = (n) => { setWin(n); setPage(0); try { localStorage.setItem('wb_window', String(n)); } catch (e) { /* ignore */ } };
 
   // Only work whose due date (or order date when there is no due date) is within the window is shown.
@@ -93,17 +98,20 @@ export default function WorkshopBoardView() {
     windowItems.filter((i) => i.status === 'Assigned').forEach((i) => {
       cleanNames(i.craftsman).forEach((n) => { (m[n] = m[n] || []).push(i); });
     });
+    const byId = (a, b) => (parseInt(a.itemId, 10) || 0) - (parseInt(b.itemId, 10) || 0);
     const byDue = (a, b) =>
       (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31') ||
-      (a.orderDate || '').localeCompare(b.orderDate || '') ||
-      (parseInt(a.itemId, 10) || 0) - (parseInt(b.itemId, 10) || 0);
+      (a.orderDate || '').localeCompare(b.orderDate || '') || byId(a, b);
+    // arrival = the order in which the jobs reached the main system (oldest first)
+    const byArrival = (a, b) => (a.orderDate || '').localeCompare(b.orderDate || '') || byId(a, b);
+    const cmp = sortMode === 'arrival' ? byArrival : byDue;
     return Object.entries(m).map(([name, list]) => {
-      const queue = list.slice().sort(byDue);
+      const queue = list.slice().sort(cmp);
       const overdue = queue.filter((i) => i.dueDate && i.dueDate < today).length;
       const dueToday = queue.filter((i) => i.dueDate === today).length;
       return { name, queue, overdue, dueToday, pieces: queue.reduce((a, i) => a + qtyOf(i.item), 0) };
     }).sort((a, b) => b.overdue - a.overdue || b.dueToday - a.dueToday || b.queue.length - a.queue.length || a.name.localeCompare(b.name));
-  }, [windowItems, today]);
+  }, [windowItems, today, sortMode]);
 
   const filteredPeople = useMemo(() => {
     const n = q.trim().toLowerCase();
@@ -118,6 +126,20 @@ export default function WorkshopBoardView() {
   const orderedToday = items.filter((i) => i.orderDate === today);   // not limited by the window
   const notAssigned = active.filter((i) => i.status !== 'Assigned');
   const noDue = active.filter((i) => !i.dueDate).length;
+
+  // orders due in the next 5 days (tomorrow .. +5), grouped by day
+  const upcomingDays = useMemo(() => {
+    const days = [];
+    for (let n = 1; n <= 5; n++) {
+      const iso = addDays(today, n);
+      const list = items.filter((i) => isActive(i) && i.dueDate === iso)
+        .sort((a, b) => (a.status === 'Assigned' ? 0 : 1) - (b.status === 'Assigned' ? 0 : 1) || String(a.coid).localeCompare(String(b.coid)));
+      days.push({ iso, n, list });
+    }
+    return days;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, today]);
+  const upcomingTotal = upcomingDays.reduce((a, d) => a + d.list.length, 0);
   const lastSync = items.reduce((m, i) => (i.syncedAt && i.syncedAt > m ? i.syncedAt : m), '');
   const stale = lastSync && Date.now() - new Date(lastSync).getTime() > 20 * 60000;
 
@@ -180,6 +202,7 @@ export default function WorkshopBoardView() {
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         {kpi('Overdue items', overdueItems.length, overdueItems.length ? '#f87171' : '#4ade80')}
         {kpi('Due today', dueTodayItems.length, '#fbbf24')}
+        {kpi('Next 5 days', upcomingTotal, '#2dd4bf')}
         {kpi('Ordered today', orderedToday.length, '#38bdf8')}
         {kpi('On benches', people.reduce((a, p) => a + p.pieces, 0) + ' pcs', gold)}
         {kpi('Craftsmen working', people.length, '#4ade80')}
@@ -197,6 +220,15 @@ export default function WorkshopBoardView() {
             background: win === n ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.04)', color: win === n ? gold : '#cbd5e1'
           }}>{n ? `last ${l}` : l}</button>
         ))}
+        <span style={{ margin: '0 6px', color: '#475569' }}>|</span>
+        <span style={{ fontSize: 12, color: '#94a3b8' }}>Queue order:</span>
+        {[['due', 'Due date'], ['arrival', 'Arrival (oldest first)']].map(([m, l]) => (
+          <button key={m} onClick={() => changeSort(m)} style={{
+            padding: '4px 10px', borderRadius: 14, fontSize: 12, cursor: 'pointer',
+            border: `1px solid ${sortMode === m ? '#d4af37' : 'rgba(255,255,255,0.15)'}`,
+            background: sortMode === m ? 'rgba(212,175,55,0.2)' : 'rgba(255,255,255,0.04)', color: sortMode === m ? gold : '#cbd5e1'
+          }}>{l}</button>
+        ))}
         {win > 0 && <span style={{ fontSize: 12, color: '#64748b' }}>({cutoff} onward · {hiddenOld} older open items hidden)</span>}
       </div>
 
@@ -205,6 +237,37 @@ export default function WorkshopBoardView() {
         {listPanel('⏰ OVERDUE', '#f87171', overdueItems)}
         {listPanel('📅 DUE TODAY', '#fbbf24', dueTodayItems)}
         {listPanel('⏳ WAITING TO ASSIGN', '#a78bfa', notAssigned.slice().sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')))}
+      </div>
+
+
+      {/* next 5 days */}
+      <div style={{ ...card, marginBottom: 10 }}>
+        <div style={{ color: '#2dd4bf', fontWeight: 700, fontSize: tv ? 15 : 13, marginBottom: 8 }}>📆 DUE IN THE NEXT 5 DAYS ({upcomingTotal})</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+          {upcomingDays.map((d) => {
+            const dt = new Date(d.iso + 'T00:00:00');
+            const label = d.n === 1 ? 'Tomorrow' : dt.toLocaleDateString('en-GB', { weekday: 'short' });
+            const max = tv ? 4 : 8;
+            return (
+              <div key={d.iso} style={{ background: 'rgba(0,0,0,0.22)', borderRadius: 6, padding: 8, border: '1px solid rgba(45,212,191,0.2)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span style={{ color: '#e2e8f0', fontWeight: 700, fontSize: tv ? 15 : 13 }}>{label} <span style={{ color: '#94a3b8', fontWeight: 400, fontSize: 11 }}>{d.iso.slice(5)}</span></span>
+                  <span style={{ color: '#2dd4bf', fontWeight: 800, fontSize: tv ? 20 : 16 }}>{d.list.length}</span>
+                </div>
+                {!d.list.length && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>nothing due</div>}
+                {d.list.slice(0, max).map((i) => (
+                  <div key={i.key} style={{ fontSize: tv ? 13 : 11, color: '#cbd5e1', marginTop: 4, lineHeight: 1.25 }}>
+                    <strong style={{ color: '#f1f5f9' }}>{i.coid}</strong> · {i.item}
+                    <div style={{ color: i.status === 'Assigned' ? '#fef08a' : '#a78bfa', fontSize: tv ? 12 : 10 }}>
+                      {i.status === 'Assigned' ? (cleanNames(i.craftsman).join(', ') || 'assigned') : `not assigned (${i.status})`}
+                    </div>
+                  </div>
+                ))}
+                {d.list.length > max && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>+{d.list.length - max} more</div>}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* craftsman cards */}
@@ -216,7 +279,7 @@ export default function WorkshopBoardView() {
         {!loaded && <div style={{ color: '#94a3b8' }}>Loading...</div>}
         {loaded && !shown.length && <div style={{ color: '#94a3b8' }}>No assigned work found. (sync.js run wenawada balanna.)</div>}
         {shown.map((p) => (
-          <div key={p.name} style={{ ...card, borderColor: p.overdue ? 'rgba(248,113,113,0.7)' : card.border }}>
+          <div key={p.name} onClick={() => { if (!tv) toggleOpen(p.name); }} style={{ ...card, cursor: tv ? 'default' : 'pointer', borderColor: p.overdue ? 'rgba(248,113,113,0.7)' : card.border }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <div style={{ color: gold, fontWeight: 800, fontSize: tv ? 20 : 16 }}>{p.name}</div>
               <div style={{ marginLeft: 'auto', fontSize: 12, color: '#cbd5e1' }}>{p.queue.length} jobs · {p.pieces} pcs</div>
@@ -224,7 +287,19 @@ export default function WorkshopBoardView() {
             {p.overdue > 0 && <div style={{ fontSize: 11, color: '#f87171' }}>⏰ {p.overdue} overdue</div>}
             <Job it={p.queue[0]} label="NOW" color="#4ade80" today={today} big={tv} />
             <Job it={p.queue[1]} label="NEXT" color="#38bdf8" today={today} big={tv} />
-            {p.queue.length > 2 && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>+{p.queue.length - 2} more in queue</div>}
+            {p.queue.length > 2 && !open[p.name] && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>+{p.queue.length - 2} more in queue{tv ? '' : ' (click to view all)'}</div>}
+            {open[p.name] && !tv && (
+              <div style={{ marginTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 6, maxHeight: 340, overflowY: 'auto' }}>
+                <div style={{ fontSize: 10, color: '#94a3b8', letterSpacing: 1, marginBottom: 4 }}>FULL QUEUE ({sortMode === 'arrival' ? 'arrival order' : 'due date order'}) · click to close</div>
+                {p.queue.map((it, idx) => (
+                  <div key={it.key} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '3px 0', borderBottom: '1px dashed rgba(255,255,255,0.06)' }}>
+                    <span style={{ width: 18, fontSize: 11, color: idx === 0 ? '#4ade80' : idx === 1 ? '#38bdf8' : '#64748b', textAlign: 'right' }}>{idx + 1}</span>
+                    <span style={{ flex: 1, fontSize: 12, color: '#e2e8f0' }}><strong>{it.coid}</strong> · {it.item}</span>
+                    <DueBadge due={it.dueDate} today={today} />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>
